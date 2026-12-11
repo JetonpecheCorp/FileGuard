@@ -6,33 +6,47 @@
 
 ## Sommaire
 
-1. [Pourquoi choisir FileGuard ?](#-pourquoi-choisir-fileguard-)
-2. [Installation](#-installation)
-3. [Démarrage rapide (Niveau Débutant)](#-d%C3%A9marrage-rapide-niveau-d%C3%A9butant)
-4. [Utilisation avancée (Niveau Expert)](#-utilisation-avanc%C3%A9e-niveau-expert)
-   * [Politiques globales et nommées (`AddFileGuard`)](#1-politiques-globales-et-nomm%C3%A9es-addfileguard)
+1. [Pourquoi choisir FileGuard ?](#pourquoi-choisir-fileguard-)
+2. [Installation](#installation)
+3. [Démarrage rapide (Niveau Débutant)](#démarrage-rapide-niveau-débutant)
+4. [Utilisation avancée (Niveau Expert)](#utilisation-avancée-niveau-expert)
+   * [Politiques globales, nommées et autonomes](#1-politiques-globales-nommées-et-autonomes)
    * [Protection automatique des Minimal APIs (`.AddFileGuard()`)](#2-protection-automatique-des-minimal-apis-addfileguard)
    * [Upload multiple (`IFormFileCollection`)](#3-upload-multiple-iformfilecollection)
-   * [Formats propriétaires personnalisés (`AllowCustomFormat`)](#4-formats-propri%C3%A9taires-personnalis%C3%A9s-allowcustomformat)
-   * [Streaming réseau pur (`Stream` non-navigable / `CanSeek == false`)](#5-streaming-r%C3%A9seau-pur-stream-non-navigable--canseek--false)
-5. [Formats pris en charge](#-formats-pris-en-charge)
-6. [Codes de statut (`FileValidationStatus`)](#-codes-de-statut-filevalidationstatus)
-7. [Performances & Benchmarks](#-performances--benchmarks)
+   * [Formats propriétaires personnalisés (`AllowCustomFormat`)](#4-formats-propriétaires-personnalisés-allowcustomformat)
+   * [Streaming réseau pur (`Stream` non-navigable / `CanSeek == false`)](#5-streaming-réseau-pur-stream-non-navigable--canseek--false)
+5. [Référence des fonctions disponibles](#référence-des-fonctions-disponibles)
+6. [Formats pris en charge](#formats-pris-en-charge)
+7. [Codes de statut (`FileValidationStatus`)](#codes-de-statut-filevalidationstatus)
+8. [Performances & Benchmarks](#performances--benchmarks)
+
+---
 
 ## Pourquoi choisir FileGuard ?
 
-Lorsqu'un utilisateur envoie un fichier sur votre site ou votre API, **vérifier uniquement l'extension (`.png`, `.pdf`) ou le `Content-Type` HTTP ne suffit pas** : un attaquant peut renommer un virus `malware.exe` en `avatar.png` en une seconde.
+Lorsqu'un utilisateur envoie un fichier sur votre site ou votre API, **vérifier uniquement l'extension (`.png`, `.pdf`) ou le `Content-Type` HTTP ne suffit pas** : un attaquant peut renommer un exécutable `malware.exe` en `avatar.png` en une seconde.
 
-`FileGuard` résout ce problème avec une approche moderne pensée pour .NET 10 :
+`FileGuard` vérifie le contenu réel du fichier pour vous protéger simplement :
 
-* **Sécurité en profondeur (Defense-in-Depth) :**
-  * **Magic Bytes & Masques :** Vérifie les vrais octets d'en-tête et de fin de fichier (ex: marqueur `FF D9` des JPEG pour bloquer les fichiers polyglottes).
-  * **Anti-ZIP Bomb & OpenXML :** Inspecte l'intérieur des fichiers Word/Excel/PowerPoint (`.docx`, `.xlsx`, `.pptx`) sans les décompresser en RAM, bloque le *Path Traversal* (*Zip Slip*) et rejette les bombes de décompression.
-  * **Anti-XSS (SVG) & Anti-XXE (XML) :** Scanne l'intégralité du fichier grâce aux instructions vectorielles du processeur (SIMD) pour bloquer les balises `<script>`, `onload=` ou `<!ENTITY`.
-  * **Anti-JS (PDF) & Anti-Injection (CSV) :** Détecte le JavaScript embarqué dans les PDF (`/JS`, `/OpenAction`) ainsi que les formules malveillantes dans les CSV (`=`, `+`, `-`, `@`).
-* **Ultra-rapide & Zéro Allocation :** Utilise `ReadOnlySpan<byte>`, `stackalloc`, `ArrayPool<byte>` et `SearchValues<byte>` pour ne pas solliciter le *Garbage Collector*.
-* **100 % Native AOT & Trimming :** Aucune réflexion, aucune expression régulière dynamique, aucun scan d'assemblée. Votre application compile en binaire natif sans aucun avertissement.
+* **Vérifie l'authenticité des fichiers :** s'assure qu'une image, une vidéo, un audio ou un document correspond bien à son format réel.
+* **Bloque les fichiers piégés :** détecte les scripts cachés (SVG, PDF), les archives Office corrompues ou surdimensionnées (DOCX, XLSX, PPTX) et les formules dangereuses (CSV).
+* **Ultra-rapide et léger :** valide un fichier en quelques nanosecondes sans alourdir la mémoire de votre serveur.
+* **Prêt pour .NET 10 :** aucune dépendance externe et 100 % compatible Native AOT.
+
+<details>
+<summary>Détails techniques : comment FileGuard sécurise vos fichiers</summary>
+
+* **Magic Bytes & Masques :** Vérifie les vrais octets d'en-tête et de fin de fichier (ex. marqueur `FF D9` des JPEG pour bloquer les fichiers polyglottes).
+* **Anti-ZIP Bomb & OpenXML :** Inspecte l'intérieur des fichiers Word, Excel et PowerPoint (`.docx`, `.xlsx`, `.pptx`) sans les décompresser en RAM, bloque le *Path Traversal* (*Zip Slip*) et rejette les bombes de décompression.
+* **Anti-XSS (SVG) & Anti-XXE (XML) :** Scanne le fichier grâce aux instructions vectorielles du processeur (SIMD) pour bloquer les balises `<script>`, `onload=`, `javascript:` ou les déclarations `<!DOCTYPE` / `<!ENTITY`.
+* **Anti-JS (PDF) & Anti-Injection (CSV) :** Détecte le JavaScript embarqué dans les PDF (`/JS`, `/OpenAction`) ainsi que les formules malveillantes dans les CSV (`=`, `+`, `-`, `@`).
+* **Zéro Allocation :** Utilise `ReadOnlySpan<byte>`, `stackalloc`, `ArrayPool<byte>` et `SearchValues<byte>` pour ne pas solliciter le *Garbage Collector*.
+* **100 % Native AOT & Trimming :** Aucune réflexion, aucune expression régulière dynamique, aucun scan d'assemblée. Votre application compile en binaire natif sans avertissement.
 * **Zéro dépendance externe :** S'appuie uniquement sur les primitives natives de `Microsoft.AspNetCore.App`.
+
+</details>
+
+---
 
 ## Installation
 
@@ -42,9 +56,11 @@ Ajoutez le package via la CLI .NET :
 dotnet add package FileGuard
 ```
 
+---
+
 ## Démarrage rapide (Niveau Débutant)
 
-Si vous souhaitez simplement vérifier un fichier ponctuellement dans un endpoint ou un contrôleur, utilisez les méthodes d'extension directes sur `IFormFile`. Elles retournent simplement `true` ou `false`.
+Si vous souhaitez vérifier un fichier ponctuellement dans un endpoint ou un contrôleur, utilisez les méthodes d'extension directes sur `IFormFile`. Elles retournent simplement `true` ou `false` (en version synchrone ou asynchrone `*Async`).
 
 ```csharp
 using FileGuard.Abstractions;
@@ -80,11 +96,13 @@ if (!await audioFile.IsAudioAsync(AudioFormat.Mp3 | AudioFormat.Wav))
 }
 ```
 
+---
+
 ## Utilisation avancée (Niveau Expert)
 
 Pour les applications en production, centralisez vos règles de sécurité au démarrage dans `Program.cs` afin d'obtenir des diagnostics précis via l'énumération `FileValidationStatus` (sans lever d'exceptions coûteuses).
 
-### 1. Politiques globales et nommées (`AddFileGuard`)
+### 1. Politiques globales, nommées et autonomes
 
 ```csharp
 using FileGuard.Abstractions;
@@ -130,6 +148,17 @@ app.MapPost("/upload/comptabilite", async (IFormFile file) =>
 .DisableAntiforgery();
 ```
 
+Vous pouvez aussi créer une politique autonome sans enregistrement global :
+
+```csharp
+var policy = FileValidationPolicy.Create()
+    .AllowImages(ImageFormat.Webp | ImageFormat.Png)
+    .MaxSize(FileSize.FromMebibytes(2))
+    .Build();
+
+FileValidationStatus status = await file.ValidateWithPolicyAsync(policy);
+```
+
 ### 2. Protection automatique des Minimal APIs (`.AddFileGuard()`)
 
 Évitez de répéter la logique de validation dans chaque handler grâce au filtre d'endpoint natif (100 % compatible Native AOT) :
@@ -144,9 +173,9 @@ app.MapPost("/upload/avatar", (IFormFile file) =>
 .AddFileGuard()
 .DisableAntiforgery();
 
-// Ou en ciblant une politique nommée spécifique :
+// Ou en ciblant une politique nommée spécifique (avec fichier optionnel si besoin) :
 app.MapPost("/upload/bilan", (IFormFile file) => Results.Ok())
-   .AddFileGuard("ImportComptable")
+   .AddFileGuard("ImportComptable", requireAtLeastOneFile: true)
    .DisableAntiforgery();
 ```
 
@@ -157,7 +186,8 @@ Validez un lot complet de fichiers avec arrêt immédiat dès la première anoma
 ```csharp
 app.MapPost("/upload/galerie", async (IFormFileCollection files) =>
 {
-    BatchValidationResult batch = await files.ValidateAllWithPolicyAsync("Default");
+    // Utilise la politique par défaut (ou passez un nom de politique / une instance FileValidationPolicy)
+    BatchValidationResult batch = await files.ValidateAllWithPolicyAsync();
 
     if (!batch.IsValid)
     {
@@ -176,7 +206,7 @@ app.MapPost("/upload/galerie", async (IFormFileCollection files) =>
 
 ### 4. Formats propriétaires personnalisés (`AllowCustomFormat`)
 
-Vous travaillez avec un format métier spécifique (ex : base SQLite, fichier CAO, format interne) ? Déclarez sa signature binaire, son décalage (*offset*) et un masque optionnel :
+Vous travaillez avec un format métier spécifique (ex. base SQLite, fichier CAO, format interne) ? Déclarez sa signature binaire, son décalage (*offset*) et un masque optionnel :
 
 ```csharp
 builder.Services.AddFileGuard(options =>
@@ -192,7 +222,7 @@ builder.Services.AddFileGuard(options =>
 
 ### 5. Streaming réseau pur (`Stream` non-navigable / `CanSeek == false`)
 
-Si vous lisez des fichiers directement depuis le flux réseau HTTP (ex : via `MultipartReader` sans mise en mémoire tampon sur disque), le flux n'est pas navigable (`CanSeek == false`).
+Si vous lisez des fichiers directement depuis le flux réseau HTTP (ex. via `MultipartReader` sans mise en mémoire tampon sur disque), le flux n'est pas navigable (`CanSeek == false`).
 
 `FileGuard` inspecte l'en-tête et vous renvoie un `Stream` encapsulé qui rejoue automatiquement les premiers octets déjà lus suivis du reste du flux réseau :
 
@@ -200,7 +230,7 @@ Si vous lisez des fichiers directement depuis le flux réseau HTTP (ex : via `Mu
 app.MapPost("/upload/stream", async (HttpRequest request) =>
 {
     // request.Body est un flux réseau non-navigable (CanSeek == false)
-    StreamValidationResult result = await request.Body.ValidateWithPolicyAsync("video.mp4", "Default");
+    StreamValidationResult result = await request.Body.ValidateWithPolicyAsync("video.mp4");
 
     if (!result.IsValid)
         return Results.BadRequest(result.Status);
@@ -213,6 +243,26 @@ app.MapPost("/upload/stream", async (HttpRequest request) =>
 });
 ```
 
+---
+
+## Référence des fonctions disponibles
+
+Toutes les méthodes de validation existent en version **synchrone** et **asynchrone** (`*Async`).
+
+| Cible | Méthodes principales | Description |
+| :--- | :--- | :--- |
+| **`IServiceCollection`** | `AddFileGuard(options => ...)` | Enregistre les politiques globale et nommées au démarrage et configure le contexte JSON Native AOT. |
+| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile)`<br>`AddFileGuard(policyName, requireAtLeastOneFile)` | Protège automatiquement un endpoint Minimal API via un filtre natif. |
+| **`IFormFile` (Politiques)** | `ValidateWithPolicy()` / `ValidateWithPolicyAsync()`<br>`ValidateWithPolicy(policyName)` / `...Async(...)`<br>`ValidateWithPolicy(policy)` / `...Async(...)` | Retourne un `FileValidationStatus` détaillé selon la politique par défaut, nommée ou autonome. |
+| **`IFormFile` (Catégories)** | `IsImage` / `IsImageAsync`<br>`IsVideo` / `IsVideoAsync`<br>`IsDocument` / `IsDocumentAsync`<br>`IsAudio` / `IsAudioAsync` | Retourne `bool` pour un ou plusieurs formats combinés via `[Flags]` et une taille maximale optionnelle. |
+| **`IFormFile` (Unitaires)** | **Images :** `IsJpg`, `IsPng`, `IsWebp`, `IsGif`, `IsBmp`, `IsSvg`, `IsIco`, `IsHeic`<br>**Vidéos :** `IsMp4`, `IsMov`, `IsWebm`, `IsAvi`, `IsMkv`<br>**Documents :** `IsPdf`, `IsDocx`, `IsXlsx`, `IsPptx`, `IsCsv`, `IsTxt`, `IsJson`, `IsXml`<br>**Audio :** `IsMp3`, `IsWav`, `IsOgg`, `IsFlac`, `IsM4a`<br>*(toutes disponibles en version `*Async`)* | Vérification directe d'un format précis avec `maxSize` optionnel. |
+| **`IEnumerable<IFormFile>`** | `ValidateAllWithPolicy()` / `ValidateAllWithPolicyAsync()`<br>*(surcharges sans paramètre, `policyName`, ou `policy`)* | Valide un lot complet avec arrêt au premier échec et retourne un `BatchValidationResult`. |
+| **`Stream`** | `ValidateWithPolicy(fileName)` / `ValidateWithPolicyAsync(fileName)`<br>*(surcharges sans politique, `policyName`, ou `policy`)* | Valide un flux brut (navigable ou non) et retourne un `StreamValidationResult` avec le flux rejouable. |
+| **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Crée un `FilePolicyBuilder` fluide (`AllowImages`, `AllowVideos`, `AllowDocuments`, `AllowAudios`, `AllowCustomFormat`, `MaxSize`, `WithArchiveLimits`, `Build`). |
+| **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Représente une taille de fichier immuable (conversion implicite depuis `long` supportée). |
+
+---
+
 ## Formats pris en charge
 
 | Catégorie | Enum `[Flags]` | Formats supportés | Contrôles de sécurité appliqués |
@@ -222,6 +272,8 @@ app.MapPost("/upload/stream", async (HttpRequest request) =>
 | **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a` | En-têtes ID3v2 / frames MPEG, masque RIFF/WAVE, atomes `ftypM4A `. |
 | **Vidéos** | `VideoFormat` | `Mp4`, `Mov`, `Webm`, `Avi`, `Mkv` | Atomes ISO Base Media (`ftyp`), EBML, masque RIFF/AVI. |
 | **Personnalisés** | `AllowCustomFormat` | Toute extension binaire | Signature binaire personnalisée, offset et masque bit-à-bit. |
+
+---
 
 ## Codes de statut (`FileValidationStatus`)
 
@@ -239,6 +291,8 @@ app.MapPost("/upload/stream", async (HttpRequest request) =>
 | `FormulaInjectionDetected` | Cellule CSV commençant par `=`, `+`, `-` ou `@` (risque d'exécution de macro Excel). |
 | `PolicyNotFound` | La politique demandée n'existe pas ou `AddDefaultPolicy` n'a pas été configuré. |
 | `UnreadableStream` | Le flux de données est fermé ou illisible. |
+
+---
 
 ## Performances & Benchmarks
 

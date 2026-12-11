@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -16,10 +16,11 @@
     <PackageId>FileGuard</PackageId>
     <Version>1.0.0</Version>
     <Authors>Jetonpeche</Authors>
-    <Description>Validation haute performance de fichiers uploadés (Magic Bytes, Audio, Office ZIP/anti-ZIP bomb, anti-XSS SVG, anti-XXE XML, anti-JS PDF, anti-injection CSV et flux non-navigables) 100% compatible Native AOT.</Description>
+    <Description>High-performance, zero-allocation, Native AOT-compatible uploaded file validation for ASP.NET Core (.NET 10+): magic bytes, audio/video/image/document verification, OpenXML &amp; anti-ZIP bomb, anti-XSS SVG, anti-XXE XML, anti-JS PDF, CSV formula injection protection, and non-seekable stream support.</Description>
     <PackageTags>aspnet;aspnetcore;file-upload;validation;security;magic-bytes;native-aot;zero-allocation;minimal-api</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/JetonpecheCorp/FileGuard</PackageProjectUrl>
     <RepositoryUrl>https://github.com/JetonpecheCorp/FileGuard</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
