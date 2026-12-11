@@ -22,8 +22,6 @@
 7. [Status Codes (`FileValidationStatus`)](#status-codes-filevalidationstatus)
 8. [Performance & Benchmarks](#performance--benchmarks)
 
----
-
 ## Why choose FileGuard?
 
 When a user uploads a file to your website or API, **checking only the extension (`.png`, `.pdf`) or the HTTP `Content-Type` is not enough**: an attacker can rename an executable `malware.exe` to `avatar.png` in a second.
@@ -48,8 +46,6 @@ When a user uploads a file to your website or API, **checking only the extension
 
 </details>
 
----
-
 ## Installation
 
 Add the package via the .NET CLI:
@@ -57,8 +53,6 @@ Add the package via the .NET CLI:
 ```bash
 dotnet add package FileGuard
 ```
-
----
 
 ## Quick Start (Beginner)
 
@@ -97,8 +91,6 @@ if (!await audioFile.IsAudioAsync(AudioFormat.Mp3 | AudioFormat.Wav))
     return Results.BadRequest("Invalid audio format.");
 }
 ```
-
----
 
 ## Advanced Usage (Expert)
 
@@ -245,8 +237,6 @@ app.MapPost("/upload/stream", async (HttpRequest request) =>
 });
 ```
 
----
-
 ## Available Functions Reference
 
 All validation methods are available in both **synchronous** and **asynchronous** (`*Async`) versions.
@@ -263,8 +253,6 @@ All validation methods are available in both **synchronous** and **asynchronous*
 | **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Creates a fluent `FilePolicyBuilder` (`AllowImages`, `AllowVideos`, `AllowDocuments`, `AllowAudios`, `AllowCustomFormat`, `MaxSize`, `WithArchiveLimits`, `Build`). |
 | **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Represents an immutable file size rule (supports implicit conversion from `long`). |
 
----
-
 ## Supported Formats
 
 | Category | `[Flags]` Enum | Supported Formats | Security Checks Applied |
@@ -274,8 +262,6 @@ All validation methods are available in both **synchronous** and **asynchronous*
 | **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a` | ID3v2 / MPEG frame headers, RIFF/WAVE mask, `ftypM4A ` atoms. |
 | **Videos** | `VideoFormat` | `Mp4`, `Mov`, `Webm`, `Avi`, `Mkv` | ISO Base Media (`ftyp`) atoms, EBML, RIFF/AVI mask. |
 | **Custom** | `AllowCustomFormat` | Any binary extension | Custom binary signature, offset, and bitmask. |
-
----
 
 ## Status Codes (`FileValidationStatus`)
 
@@ -293,8 +279,6 @@ All validation methods are available in both **synchronous** and **asynchronous*
 | `FormulaInjectionDetected` | CSV cell starting with `=`, `+`, `-`, or `@` (Excel macro execution risk). |
 | `PolicyNotFound` | The requested policy does not exist or `AddDefaultPolicy` was not configured. |
 | `UnreadableStream` | The data stream is closed or unreadable. |
-
----
 
 ## Performance & Benchmarks
 

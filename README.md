@@ -46,8 +46,6 @@ Lorsqu'un utilisateur envoie un fichier sur votre site ou votre API, **vérifier
 
 </details>
 
----
-
 ## Installation
 
 Ajoutez le package via la CLI .NET :
@@ -55,8 +53,6 @@ Ajoutez le package via la CLI .NET :
 ```bash
 dotnet add package FileGuard
 ```
-
----
 
 ## Démarrage rapide (Niveau Débutant)
 
@@ -95,8 +91,6 @@ if (!await audioFile.IsAudioAsync(AudioFormat.Mp3 | AudioFormat.Wav))
     return Results.BadRequest("Format audio invalide.");
 }
 ```
-
----
 
 ## Utilisation avancée (Niveau Expert)
 
@@ -243,8 +237,6 @@ app.MapPost("/upload/stream", async (HttpRequest request) =>
 });
 ```
 
----
-
 ## Référence des fonctions disponibles
 
 Toutes les méthodes de validation existent en version **synchrone** et **asynchrone** (`*Async`).
@@ -261,8 +253,6 @@ Toutes les méthodes de validation existent en version **synchrone** et **asynch
 | **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Crée un `FilePolicyBuilder` fluide (`AllowImages`, `AllowVideos`, `AllowDocuments`, `AllowAudios`, `AllowCustomFormat`, `MaxSize`, `WithArchiveLimits`, `Build`). |
 | **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Représente une taille de fichier immuable (conversion implicite depuis `long` supportée). |
 
----
-
 ## Formats pris en charge
 
 | Catégorie | Enum `[Flags]` | Formats supportés | Contrôles de sécurité appliqués |
@@ -272,8 +262,6 @@ Toutes les méthodes de validation existent en version **synchrone** et **asynch
 | **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a` | En-têtes ID3v2 / frames MPEG, masque RIFF/WAVE, atomes `ftypM4A `. |
 | **Vidéos** | `VideoFormat` | `Mp4`, `Mov`, `Webm`, `Avi`, `Mkv` | Atomes ISO Base Media (`ftyp`), EBML, masque RIFF/AVI. |
 | **Personnalisés** | `AllowCustomFormat` | Toute extension binaire | Signature binaire personnalisée, offset et masque bit-à-bit. |
-
----
 
 ## Codes de statut (`FileValidationStatus`)
 
@@ -291,8 +279,6 @@ Toutes les méthodes de validation existent en version **synchrone** et **asynch
 | `FormulaInjectionDetected` | Cellule CSV commençant par `=`, `+`, `-` ou `@` (risque d'exécution de macro Excel). |
 | `PolicyNotFound` | La politique demandée n'existe pas ou `AddDefaultPolicy` n'a pas été configuré. |
 | `UnreadableStream` | Le flux de données est fermé ou illisible. |
-
----
 
 ## Performances & Benchmarks
 
