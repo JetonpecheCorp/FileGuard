@@ -4,6 +4,9 @@ using FileGuard.Policies;
 
 namespace FileGuard.Extensions;
 
+/// <summary>
+/// Méthodes d'extension pour valider des flux <see cref="Stream"/> bruts (navigables ou non-navigables).
+/// </summary>
 public static class StreamExtensions
 {
     /// <summary>

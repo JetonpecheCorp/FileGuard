@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Http;
 
 namespace FileGuard.Extensions;
 
+/// <summary>
+/// Méthodes d'extension pour valider des fichiers uploadés (<see cref="IFormFile"/>).
+/// </summary>
 public static class FormFileExtensions
 {
     // =========================================================================
@@ -123,21 +126,27 @@ public static class FormFileExtensions
     // 2. VALIDATION DIRECTE PAR CATÉGORIE (ENUM FLAGS) -> Retourne bool
     // =========================================================================
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image valide parmi les formats spécifiés.</summary>
     public static bool IsImage(this IFormFile? file, ImageFormat formats = ImageFormat.All, FileSize? maxSize = null)
         => FileValidationEngine.Validate(file, ResolveImagePolicy(formats, maxSize)) == FileValidationStatus.Valid;
 
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image valide parmi les formats spécifiés.</summary>
     public static async ValueTask<bool> IsImageAsync(this IFormFile? file, ImageFormat formats = ImageFormat.All, FileSize? maxSize = null, CancellationToken cancellationToken = default)
         => await FileValidationEngine.ValidateAsync(file, ResolveImagePolicy(formats, maxSize), cancellationToken) == FileValidationStatus.Valid;
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une vidéo valide parmi les formats spécifiés.</summary>
     public static bool IsVideo(this IFormFile? file, VideoFormat formats = VideoFormat.All, FileSize? maxSize = null)
         => FileValidationEngine.Validate(file, ResolveVideoPolicy(formats, maxSize)) == FileValidationStatus.Valid;
 
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vidéo valide parmi les formats spécifiés.</summary>
     public static async ValueTask<bool> IsVideoAsync(this IFormFile? file, VideoFormat formats = VideoFormat.All, FileSize? maxSize = null, CancellationToken cancellationToken = default)
         => await FileValidationEngine.ValidateAsync(file, ResolveVideoPolicy(formats, maxSize), cancellationToken) == FileValidationStatus.Valid;
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un document valide parmi les formats spécifiés.</summary>
     public static bool IsDocument(this IFormFile? file, DocumentFormat formats = DocumentFormat.All, FileSize? maxSize = null)
         => FileValidationEngine.Validate(file, ResolveDocumentPolicy(formats, maxSize)) == FileValidationStatus.Valid;
 
+    /// <summary>Vérifie de manière asynchrone que le fichier est un document valide parmi les formats spécifiés.</summary>
     public static async ValueTask<bool> IsDocumentAsync(this IFormFile? file, DocumentFormat formats = DocumentFormat.All, FileSize? maxSize = null, CancellationToken cancellationToken = default)
         => await FileValidationEngine.ValidateAsync(file, ResolveDocumentPolicy(formats, maxSize), cancellationToken) == FileValidationStatus.Valid;
 
@@ -145,100 +154,154 @@ public static class FormFileExtensions
     // 3. MÉTHODES UNITAIRES DIRECTES (IMAGES)
     // =========================================================================
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image JPEG valide.</summary>
     public static bool IsJpg(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Jpg, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image JPEG valide.</summary>
     public static ValueTask<bool> IsJpgAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Jpg, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image PNG valide.</summary>
     public static bool IsPng(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Png, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image PNG valide.</summary>
     public static ValueTask<bool> IsPngAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Png, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image WebP valide.</summary>
     public static bool IsWebp(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Webp, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image WebP valide.</summary>
     public static ValueTask<bool> IsWebpAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Webp, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image GIF valide.</summary>
     public static bool IsGif(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Gif, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image GIF valide.</summary>
     public static ValueTask<bool> IsGifAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Gif, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image BMP valide.</summary>
     public static bool IsBmp(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Bmp, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image BMP valide.</summary>
     public static ValueTask<bool> IsBmpAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Bmp, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image SVG valide et exempte de scripts ou d'entités externes (XXE).</summary>
     public static bool IsSvg(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Svg, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image SVG valide et exempte de scripts ou d'entités externes (XXE).</summary>
     public static ValueTask<bool> IsSvgAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Svg, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une icône ICO valide.</summary>
     public static bool IsIco(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Ico, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une icône ICO valide.</summary>
     public static ValueTask<bool> IsIcoAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Ico, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une image HEIC valide.</summary>
     public static bool IsHeic(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Heic, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image HEIC valide.</summary>
     public static ValueTask<bool> IsHeicAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Heic, maxSize, ct);
 
     // =========================================================================
     // 4. MÉTHODES UNITAIRES DIRECTES (VIDÉOS)
     // =========================================================================
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une vidéo MP4 valide.</summary>
     public static bool IsMp4(this IFormFile? file, FileSize? maxSize = null) => file.IsVideo(VideoFormat.Mp4, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vidéo MP4 valide.</summary>
     public static ValueTask<bool> IsMp4Async(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsVideoAsync(VideoFormat.Mp4, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une vidéo MOV (QuickTime) valide.</summary>
     public static bool IsMov(this IFormFile? file, FileSize? maxSize = null) => file.IsVideo(VideoFormat.Mov, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vidéo MOV (QuickTime) valide.</summary>
     public static ValueTask<bool> IsMovAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsVideoAsync(VideoFormat.Mov, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une vidéo WebM valide.</summary>
     public static bool IsWebm(this IFormFile? file, FileSize? maxSize = null) => file.IsVideo(VideoFormat.Webm, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vidéo WebM valide.</summary>
     public static ValueTask<bool> IsWebmAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsVideoAsync(VideoFormat.Webm, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une vidéo AVI valide.</summary>
     public static bool IsAvi(this IFormFile? file, FileSize? maxSize = null) => file.IsVideo(VideoFormat.Avi, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vidéo AVI valide.</summary>
     public static ValueTask<bool> IsAviAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsVideoAsync(VideoFormat.Avi, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une vidéo MKV (Matroska) valide.</summary>
     public static bool IsMkv(this IFormFile? file, FileSize? maxSize = null) => file.IsVideo(VideoFormat.Mkv, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vidéo MKV (Matroska) valide.</summary>
     public static ValueTask<bool> IsMkvAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsVideoAsync(VideoFormat.Mkv, maxSize, ct);
 
     // =========================================================================
     // 5. MÉTHODES UNITAIRES DIRECTES (DOCUMENTS)
     // =========================================================================
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un document PDF valide et exempt de JavaScript embarqué.</summary>
     public static bool IsPdf(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Pdf, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un document PDF valide et exempt de JavaScript embarqué.</summary>
     public static ValueTask<bool> IsPdfAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Pdf, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un document Word (.docx) valide et conforme OpenXML.</summary>
     public static bool IsDocx(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Docx, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un document Word (.docx) valide et conforme OpenXML.</summary>
     public static ValueTask<bool> IsDocxAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Docx, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un classeur Excel (.xlsx) valide et conforme OpenXML.</summary>
     public static bool IsXlsx(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Xlsx, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un classeur Excel (.xlsx) valide et conforme OpenXML.</summary>
     public static ValueTask<bool> IsXlsxAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Xlsx, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est une présentation PowerPoint (.pptx) valide et conforme OpenXML.</summary>
     public static bool IsPptx(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Pptx, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une présentation PowerPoint (.pptx) valide et conforme OpenXML.</summary>
     public static ValueTask<bool> IsPptxAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Pptx, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un CSV valide et exempt d'injection de formules.</summary>
     public static bool IsCsv(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Csv, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un CSV valide et exempt d'injection de formules.</summary>
     public static ValueTask<bool> IsCsvAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Csv, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier texte brut (.txt) valide.</summary>
     public static bool IsTxt(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Txt, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier texte brut (.txt) valide.</summary>
     public static ValueTask<bool> IsTxtAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Txt, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un document JSON valide.</summary>
     public static bool IsJson(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Json, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un document JSON valide.</summary>
     public static ValueTask<bool> IsJsonAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Json, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un document XML valide et exempt d'entités externes (XXE).</summary>
     public static bool IsXml(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Xml, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un document XML valide et exempt d'entités externes (XXE).</summary>
     public static ValueTask<bool> IsXmlAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Xml, maxSize, ct);
 
     // =========================================================================
     // 6. VALIDATION DIRECTE AUDIO -> Retourne bool
     // =========================================================================
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio valide parmi les formats spécifiés.</summary>
     public static bool IsAudio(this IFormFile? file, AudioFormat formats = AudioFormat.All, FileSize? maxSize = null)
         => FileValidationEngine.Validate(file, ResolveAudioPolicy(formats, maxSize)) == FileValidationStatus.Valid;
 
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio valide parmi les formats spécifiés.</summary>
     public static async ValueTask<bool> IsAudioAsync(this IFormFile? file, AudioFormat formats = AudioFormat.All, FileSize? maxSize = null, CancellationToken cancellationToken = default)
         => await FileValidationEngine.ValidateAsync(file, ResolveAudioPolicy(formats, maxSize), cancellationToken) == FileValidationStatus.Valid;
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio MP3 valide.</summary>
     public static bool IsMp3(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Mp3, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio MP3 valide.</summary>
     public static ValueTask<bool> IsMp3Async(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Mp3, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio WAV valide.</summary>
     public static bool IsWav(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Wav, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio WAV valide.</summary>
     public static ValueTask<bool> IsWavAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Wav, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio OGG valide.</summary>
     public static bool IsOgg(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Ogg, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio OGG valide.</summary>
     public static ValueTask<bool> IsOggAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Ogg, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio FLAC valide.</summary>
     public static bool IsFlac(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Flac, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio FLAC valide.</summary>
     public static ValueTask<bool> IsFlacAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Flac, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio M4A valide.</summary>
     public static bool IsM4a(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.M4a, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio M4A valide.</summary>
     public static ValueTask<bool> IsM4aAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.M4a, maxSize, ct);
 
     // =========================================================================

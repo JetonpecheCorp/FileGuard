@@ -5,8 +5,14 @@ using Microsoft.AspNetCore.Http;
 
 namespace FileGuard.Extensions;
 
+/// <summary>
+/// Méthodes d'extension pour valider des collections de fichiers uploadés (<see cref="IEnumerable{IFormFile}"/> / <see cref="IFormFileCollection"/>).
+/// </summary>
 public static class FormFileCollectionExtensions
 {
+    /// <summary>
+    /// Valide tous les fichiers du lot selon la politique par défaut enregistrée via <c>AddDefaultPolicy</c>, avec arrêt immédiat au premier échec.
+    /// </summary>
     public static BatchValidationResult ValidateAllWithPolicy(this IEnumerable<IFormFile>? files)
     {
         if (!FilePolicyRegistry.TryGetDefaultPolicy(out var policy) || policy is null)
@@ -15,6 +21,9 @@ public static class FormFileCollectionExtensions
         return ValidateAllWithPolicy(files, policy);
     }
 
+    /// <summary>
+    /// Valide de manière asynchrone tous les fichiers du lot selon la politique par défaut enregistrée via <c>AddDefaultPolicy</c>, avec arrêt immédiat au premier échec.
+    /// </summary>
     public static ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
         this IEnumerable<IFormFile>? files,
         CancellationToken cancellationToken = default)
@@ -25,6 +34,9 @@ public static class FormFileCollectionExtensions
         return ValidateAllWithPolicyAsync(files, policy, cancellationToken);
     }
 
+    /// <summary>
+    /// Valide tous les fichiers du lot selon une politique nommée enregistrée via <c>AddFileGuard</c>, avec arrêt immédiat au premier échec.
+    /// </summary>
     public static BatchValidationResult ValidateAllWithPolicy(
         this IEnumerable<IFormFile>? files,
         string policyName)
@@ -35,6 +47,9 @@ public static class FormFileCollectionExtensions
         return ValidateAllWithPolicy(files, policy);
     }
 
+    /// <summary>
+    /// Valide de manière asynchrone tous les fichiers du lot selon une politique nommée enregistrée via <c>AddFileGuard</c>, avec arrêt immédiat au premier échec.
+    /// </summary>
     public static ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
         this IEnumerable<IFormFile>? files,
         string policyName,
@@ -46,6 +61,9 @@ public static class FormFileCollectionExtensions
         return ValidateAllWithPolicyAsync(files, policy, cancellationToken);
     }
 
+    /// <summary>
+    /// Valide tous les fichiers du lot selon une instance autonome de <see cref="FileValidationPolicy"/>, avec arrêt immédiat au premier échec.
+    /// </summary>
     public static BatchValidationResult ValidateAllWithPolicy(
         this IEnumerable<IFormFile>? files,
         FileValidationPolicy policy)
@@ -70,6 +88,9 @@ public static class FormFileCollectionExtensions
             : new BatchValidationResult(FileValidationStatus.Valid);
     }
 
+    /// <summary>
+    /// Valide de manière asynchrone tous les fichiers du lot selon une instance autonome de <see cref="FileValidationPolicy"/>, avec arrêt immédiat au premier échec.
+    /// </summary>
     public static async ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
         this IEnumerable<IFormFile>? files,
         FileValidationPolicy policy,

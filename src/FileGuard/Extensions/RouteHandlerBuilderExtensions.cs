@@ -6,8 +6,16 @@ using Microsoft.AspNetCore.Http;
 
 namespace FileGuard.Extensions;
 
+/// <summary>
+/// Méthodes d'extension pour protéger automatiquement les endpoints Minimal API ASP.NET Core.
+/// </summary>
 public static class RouteHandlerBuilderExtensions
 {
+    /// <summary>
+    /// Ajoute un filtre d'endpoint validant automatiquement les fichiers de la requête selon la politique par défaut configurée via <c>AddDefaultPolicy</c>.
+    /// </summary>
+    /// <param name="builder">Le constructeur de route Minimal API.</param>
+    /// <param name="requireAtLeastOneFile">Indique si la requête doit contenir au moins un fichier (true par défaut).</param>
     public static RouteHandlerBuilder AddFileGuard(
         this RouteHandlerBuilder builder,
         bool requireAtLeastOneFile = true)
@@ -22,6 +30,12 @@ public static class RouteHandlerBuilderExtensions
         });
     }
 
+    /// <summary>
+    /// Ajoute un filtre d'endpoint validant automatiquement les fichiers de la requête selon une politique nommée enregistrée via <c>AddFileGuard</c>.
+    /// </summary>
+    /// <param name="builder">Le constructeur de route Minimal API.</param>
+    /// <param name="policyName">Le nom de la politique de validation à appliquer.</param>
+    /// <param name="requireAtLeastOneFile">Indique si la requête doit contenir au moins un fichier (true par défaut).</param>
     public static RouteHandlerBuilder AddFileGuard(
         this RouteHandlerBuilder builder,
         string policyName,

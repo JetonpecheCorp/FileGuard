@@ -4,6 +4,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace FileGuard.Extensions;
 
+/// <summary>
+/// Méthodes d'extension pour enregistrer FileGuard dans le conteneur d'injection de dépendances.
+/// </summary>
 public static class ServiceCollectionExtensions
 {
     /// <summary>
