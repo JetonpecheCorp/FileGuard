@@ -1,0 +1,42 @@
+using System.Collections.Frozen;
+
+namespace FileGuard.Policies;
+
+/// <summary>
+/// Registre statique immuable des politiques configurées au démarrage de l'application.
+/// </summary>
+internal static class FilePolicyRegistry
+{
+    private static FrozenDictionary<string, FileValidationPolicy> _policies =
+        FrozenDictionary<string, FileValidationPolicy>.Empty;
+
+    private static FileValidationPolicy? _defaultPolicy;
+
+    internal static void Initialize(
+        IDictionary<string, FileValidationPolicy> policies,
+        FileValidationPolicy? defaultPolicy = null)
+    {
+        _policies = policies.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        _defaultPolicy = defaultPolicy;
+    }
+
+    internal static bool TryGetPolicy(string name, out FileValidationPolicy? policy)
+    {
+        return _policies.TryGetValue(name, out policy);
+    }
+
+    internal static bool TryGetDefaultPolicy(out FileValidationPolicy? policy)
+    {
+        policy = _defaultPolicy;
+        return policy is not null;
+    }
+
+    /// <summary>
+    /// Réinitialise le registre (utile pour l'isolation des tests unitaires).
+    /// </summary>
+    internal static void Reset()
+    {
+        _policies = FrozenDictionary<string, FileValidationPolicy>.Empty;
+        _defaultPolicy = null;
+    }
+}

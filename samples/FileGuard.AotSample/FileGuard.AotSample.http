@@ -1,0 +1,11 @@
+@FileGuard.AotSample_HostAddress = http://localhost:5077
+
+GET {{FileGuard.AotSample_HostAddress}}/todos/
+Accept: application/json
+
+###
+
+GET {{FileGuard.AotSample_HostAddress}}/todos/1
+Accept: application/json
+
+###
