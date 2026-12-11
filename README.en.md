@@ -37,9 +37,9 @@ When a user uploads a file to your website or API, **checking only the extension
 <summary>Technical details: how FileGuard secures your files</summary>
 
 * **Magic Bytes & Masks:** Verifies real header and trailer bytes (e.g., JPEG `FF D9` end marker to block polyglot files).
-* **Anti-ZIP Bomb & OpenXML:** Inspects the inside of Word, Excel, and PowerPoint files (`.docx`, `.xlsx`, `.pptx`) without decompressing them into RAM, blocks *Path Traversal* (*Zip Slip*), and rejects decompression bombs.
-* **Anti-XSS (SVG) & Anti-XXE (XML):** Scans files using CPU vector instructions (SIMD) to block `<script>`, `onload=`, `javascript:`, or `<!DOCTYPE` / `<!ENTITY` declarations.
-* **Anti-JS (PDF) & Anti-Injection (CSV):** Detects embedded JavaScript in PDFs (`/JS`, `/OpenAction`) as well as malicious formulas in CSVs (`=`, `+`, `-`, `@`).
+* **Anti-ZIP Bomb & OpenXML:** Inspects the inside of Word, Excel, and PowerPoint files (`.docx`, `.xlsx`, `.pptx`) without decompressing them into RAM, blocks *Path Traversal* (*Zip Slip*), and rejects decompression bombs, embedded macros (`vbaProject.bin`, ActiveX), and suspicious external relationships (`.rels`).
+* **Anti-XSS (SVG) & Anti-XXE (XML):** Scans files using CPU vector instructions (SIMD) with numeric entity normalization to block `<script>`, `<animate>`, any `on*=` event attribute, `javascript:`, or `<!DOCTYPE` / `<!ENTITY` declarations.
+* **Anti-JS (PDF) & Anti-Injection (CSV):** Detects embedded JavaScript in PDFs (`/JS`, `/OpenAction`, `/Launch`, including `#XX` hex escapes and `/FlateDecode` compressed streams), validates JSON syntax (`Utf8JsonReader`), and blocks malicious formulas in CSVs (`=`, `+`, `-`, `@`).
 * **Zero Allocation:** Uses `ReadOnlySpan<byte>`, `stackalloc`, `ArrayPool<byte>`, and `SearchValues<byte>` to avoid triggering the Garbage Collector.
 * **100% Native AOT & Trimming:** No reflection, no dynamic regular expressions, no assembly scanning. Your application compiles to a native binary with zero warnings.
 * **Zero External Dependencies:** Relies solely on native `Microsoft.AspNetCore.App` primitives.
@@ -173,6 +173,8 @@ app.MapPost("/upload/report", (IFormFile file) => Results.Ok())
    .DisableAntiforgery();
 ```
 
+On rejection, the filter automatically returns `413 Payload Too Large` if the file exceeds `MaxSize`, or `400 Bad Request` with the JSON `BatchValidationResult` details. Pass `requireAtLeastOneFile: false` if uploading a file is optional on the route.
+
 ### 3. Multiple file uploads (`IFormFileCollection`)
 
 Validate an entire batch of files with immediate stop on the first failure (*fail-fast*) and exact identification of the offending file:
@@ -218,7 +220,7 @@ builder.Services.AddFileGuard(options =>
 
 If you read files directly from the HTTP network stream (e.g., via `MultipartReader` without buffering to disk), the stream is not seekable (`CanSeek == false`).
 
-`FileGuard` inspects the header and returns a wrapped `Stream` that automatically replays the already-read prefix bytes followed by the rest of the network stream:
+`FileGuard` inspects the header and returns a wrapped `Stream` that automatically replays the already-read bytes followed by the rest of the network stream (for formats requiring full inspection such as Office, PDF, XML, SVG, or CSV, buffering is bounded by `MaxSize`, or `100 MiB` by default):
 
 ```csharp
 app.MapPost("/upload/stream", async (HttpRequest request) =>
@@ -257,8 +259,8 @@ All validation methods are available in both **synchronous** and **asynchronous*
 
 | Category | `[Flags]` Enum | Supported Formats | Security Checks Applied |
 | :--- | :--- | :--- | :--- |
-| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic` | Magic bytes, RIFF/WEBP mask, JPEG `FF D9` trailer marker, anti-XSS & anti-XXE scan on SVG. |
-| **Documents** | `DocumentFormat` | `Pdf`, `Docx`, `Xlsx`, `Pptx`, `Csv`, `Txt`, `Json`, `Xml` | OpenXML structure, anti-ZIP bomb, anti-Zip Slip, PDF `%%EOF` & anti-JS, XML anti-XXE, CSV anti-formula injection. |
+| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic` | Magic bytes, RIFF/WEBP mask, JPEG `FF D9` trailer marker, anti-XSS (numeric entities, `on*=`, `<script>`, `<animate>`) & anti-XXE scan on SVG. |
+| **Documents** | `DocumentFormat` | `Pdf`, `Docx`, `Xlsx`, `Pptx`, `Csv`, `Txt`, `Json`, `Xml` | OpenXML structure, anti-ZIP bomb (default: 5,000 entries, 100 MiB, 100:1 ratio), anti-Zip Slip, anti-macros/external links, PDF `%%EOF` & anti-JS (plain, `#XX`, `/FlateDecode`), XML anti-XXE, CSV anti-formula injection, JSON syntax validation. |
 | **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a` | ID3v2 / MPEG frame headers, RIFF/WAVE mask, `ftypM4A ` atoms. |
 | **Videos** | `VideoFormat` | `Mp4`, `Mov`, `Webm`, `Avi`, `Mkv` | ISO Base Media (`ftyp`) atoms, EBML, RIFF/AVI mask. |
 | **Custom** | `AllowCustomFormat` | Any binary extension | Custom binary signature, offset, and bitmask. |

@@ -171,7 +171,8 @@ internal static class FileValidationEngine
 
         // Déterminer combien d'octets doivent être mis en cache pour l'inspection
         bool needsFullBuffer = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv
-            or InspectionKind.Pdf or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx;
+            or InspectionKind.Json or InspectionKind.Pdf or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx
+            or InspectionKind.OfficePptx;
 
         int maxAllowedBytes = policy.MaxFileSize.HasValue
             ? (int)Math.Min(policy.MaxFileSize.Value.Bytes, int.MaxValue - 1)
@@ -257,7 +258,8 @@ internal static class FileValidationEngine
             return new StreamValidationResult(FileValidationStatus.ExtensionNotAllowed, stream);
 
         bool needsFullBuffer = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv
-            or InspectionKind.Pdf or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx;
+            or InspectionKind.Json or InspectionKind.Pdf or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx
+            or InspectionKind.OfficePptx;
 
         int maxAllowedBytes = policy.MaxFileSize.HasValue
             ? (int)Math.Min(policy.MaxFileSize.Value.Bytes, int.MaxValue - 1)
@@ -376,8 +378,8 @@ internal static class FileValidationEngine
         // Cas 1 : Formats texte / structurés (CSV, TXT, JSON, XML, SVG)
         if (definition.Signatures.Length == 0)
         {
-            int bytesToRead = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv
-                ? (int)fileLength // Scan complet pour bloquer les scripts/XXE en fin de fichier
+            int bytesToRead = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv or InspectionKind.Json
+                ? (int)fileLength // Scan complet pour bloquer les scripts/XXE/formules ou valider le JSON intégralement
                 : (int)Math.Min(fileLength, PlainTextSampleSize);
 
             byte[] rented = ArrayPool<byte>.Shared.Rent(bytesToRead);
@@ -452,7 +454,7 @@ internal static class FileValidationEngine
 
         if (definition.Signatures.Length == 0)
         {
-            int bytesToRead = definition.Kind is InspectionKind.Xml or InspectionKind.Svg
+            int bytesToRead = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv or InspectionKind.Json
                 ? (int)fileLength
                 : (int)Math.Min(fileLength, PlainTextSampleSize);
 

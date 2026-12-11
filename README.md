@@ -37,9 +37,9 @@ Lorsqu'un utilisateur envoie un fichier sur votre site ou votre API, **vérifier
 <summary>Détails techniques : comment FileGuard sécurise vos fichiers</summary>
 
 * **Magic Bytes & Masques :** Vérifie les vrais octets d'en-tête et de fin de fichier (ex. marqueur `FF D9` des JPEG pour bloquer les fichiers polyglottes).
-* **Anti-ZIP Bomb & OpenXML :** Inspecte l'intérieur des fichiers Word, Excel et PowerPoint (`.docx`, `.xlsx`, `.pptx`) sans les décompresser en RAM, bloque le *Path Traversal* (*Zip Slip*) et rejette les bombes de décompression.
-* **Anti-XSS (SVG) & Anti-XXE (XML) :** Scanne le fichier grâce aux instructions vectorielles du processeur (SIMD) pour bloquer les balises `<script>`, `onload=`, `javascript:` ou les déclarations `<!DOCTYPE` / `<!ENTITY`.
-* **Anti-JS (PDF) & Anti-Injection (CSV) :** Détecte le JavaScript embarqué dans les PDF (`/JS`, `/OpenAction`) ainsi que les formules malveillantes dans les CSV (`=`, `+`, `-`, `@`).
+* **Anti-ZIP Bomb & OpenXML :** Inspecte l'intérieur des fichiers Word, Excel et PowerPoint (`.docx`, `.xlsx`, `.pptx`) sans les décompresser en RAM, bloque le *Path Traversal* (*Zip Slip*), rejette les bombes de décompression, les macros (`vbaProject.bin`, ActiveX) et les relations externes suspectes (`.rels`).
+* **Anti-XSS (SVG) & Anti-XXE (XML) :** Scanne le fichier grâce aux instructions vectorielles du processeur (SIMD) avec décodage des entités numériques pour bloquer les balises `<script>`, `<animate>`, tout attribut d'événement `on*=`, `javascript:` ou les déclarations `<!DOCTYPE` / `<!ENTITY`.
+* **Anti-JS (PDF) & Anti-Injection (CSV) :** Détecte le JavaScript embarqué dans les PDF (`/JS`, `/OpenAction`, `/Launch`, y compris avec échappement hexadécimal `#XX` et dans les flux `/FlateDecode`), valide la syntaxe JSON (`Utf8JsonReader`) et bloque les formules malveillantes dans les CSV (`=`, `+`, `-`, `@`).
 * **Zéro Allocation :** Utilise `ReadOnlySpan<byte>`, `stackalloc`, `ArrayPool<byte>` et `SearchValues<byte>` pour ne pas solliciter le *Garbage Collector*.
 * **100 % Native AOT & Trimming :** Aucune réflexion, aucune expression régulière dynamique, aucun scan d'assemblée. Votre application compile en binaire natif sans avertissement.
 * **Zéro dépendance externe :** S'appuie uniquement sur les primitives natives de `Microsoft.AspNetCore.App`.
@@ -173,6 +173,8 @@ app.MapPost("/upload/bilan", (IFormFile file) => Results.Ok())
    .DisableAntiforgery();
 ```
 
+En cas de rejet, le filtre renvoie automatiquement `413 Payload Too Large` si le fichier dépasse `MaxSize`, ou `400 Bad Request` avec le détail JSON (`BatchValidationResult`). Passez `requireAtLeastOneFile: false` si l'envoi de fichier est facultatif sur la route.
+
 ### 3. Upload multiple (`IFormFileCollection`)
 
 Validez un lot complet de fichiers avec arrêt immédiat dès la première anomalie (*fail-fast*) et identification précise du fichier fautif :
@@ -218,7 +220,7 @@ builder.Services.AddFileGuard(options =>
 
 Si vous lisez des fichiers directement depuis le flux réseau HTTP (ex. via `MultipartReader` sans mise en mémoire tampon sur disque), le flux n'est pas navigable (`CanSeek == false`).
 
-`FileGuard` inspecte l'en-tête et vous renvoie un `Stream` encapsulé qui rejoue automatiquement les premiers octets déjà lus suivis du reste du flux réseau :
+`FileGuard` inspecte l'en-tête et vous renvoie un `Stream` encapsulé qui rejoue automatiquement les octets déjà lus suivis du reste du flux réseau (pour les formats nécessitant une analyse complète comme Office, PDF, XML, SVG ou CSV, la lecture est bornée à `MaxSize`, ou `100 Mio` par défaut).
 
 ```csharp
 app.MapPost("/upload/stream", async (HttpRequest request) =>
@@ -257,8 +259,8 @@ Toutes les méthodes de validation existent en version **synchrone** et **asynch
 
 | Catégorie | Enum `[Flags]` | Formats supportés | Contrôles de sécurité appliqués |
 | :--- | :--- | :--- | :--- |
-| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic` | Magic bytes, masque RIFF/WEBP, marqueur de fin JPEG `FF D9`, scan anti-XSS & anti-XXE sur SVG. |
-| **Documents** | `DocumentFormat` | `Pdf`, `Docx`, `Xlsx`, `Pptx`, `Csv`, `Txt`, `Json`, `Xml` | Structure OpenXML, anti-ZIP bomb, anti-Zip Slip, `%%EOF` & anti-JS PDF, anti-XXE XML, anti-formules CSV. |
+| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic` | Magic bytes, masque RIFF/WEBP, marqueur de fin JPEG `FF D9`, scan anti-XSS (entités numériques, `on*=`, `<script>`, `<animate>`) & anti-XXE sur SVG. |
+| **Documents** | `DocumentFormat` | `Pdf`, `Docx`, `Xlsx`, `Pptx`, `Csv`, `Txt`, `Json`, `Xml` | Structure OpenXML, anti-ZIP bomb (défaut : 5 000 entrées, 100 Mio, ratio 100:1), anti-Zip Slip, anti-macros/liens externes Office, `%%EOF` & anti-JS PDF (clair, `#XX`, `/FlateDecode`), anti-XXE XML, anti-formules CSV, validation syntaxique JSON. |
 | **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a` | En-têtes ID3v2 / frames MPEG, masque RIFF/WAVE, atomes `ftypM4A `. |
 | **Vidéos** | `VideoFormat` | `Mp4`, `Mov`, `Webm`, `Avi`, `Mkv` | Atomes ISO Base Media (`ftyp`), EBML, masque RIFF/AVI. |
 | **Personnalisés** | `AllowCustomFormat` | Toute extension binaire | Signature binaire personnalisée, offset et masque bit-à-bit. |

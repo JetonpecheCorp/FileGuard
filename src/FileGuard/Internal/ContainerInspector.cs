@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using FileGuard.Abstractions;
 
@@ -9,6 +10,7 @@ internal static class ContainerInspector
     internal const long DefaultMaxTotalUncompressedBytes = 100 * 1_048_576L; // 100 Mio
     private const double MaxCompressionRatio = 100.0;
     private const long MinSizeForRatioCheck = 1_048_576L; // 1 Mio
+    private const int MaxRelsEntryBytes = 1_048_576; // 1 Mio max par fichier .rels inspecté
 
     public static FileValidationStatus ValidateOfficeContainer(
         Stream stream,
@@ -68,7 +70,15 @@ internal static class ContainerInspector
                     }
                 }
 
-                // 4. Vérification de la signature structurelle OpenXML
+                // 4. Blocage des macros VBA et objets ActiveX embarqués
+                if (IsDangerousOfficeEntry(entry.FullName))
+                    return FileValidationStatus.DangerousContentDetected;
+
+                // 5. Inspection des relations externes (.rels) contre l'injection de modèles distants / exfiltration
+                if (entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) && HasDangerousExternalRelationship(entry))
+                    return FileValidationStatus.DangerousContentDetected;
+
+                // 6. Vérification de la signature structurelle OpenXML
                 if (entry.FullName.Equals("[Content_Types].xml", StringComparison.OrdinalIgnoreCase))
                 {
                     hasContentTypes = true;
@@ -93,5 +103,109 @@ internal static class ContainerInspector
             // Archive ZIP corrompue ou tronquée
             return FileValidationStatus.InvalidContentStructure;
         }
+    }
+
+    private static bool IsDangerousOfficeEntry(string fullName)
+    {
+        return fullName.EndsWith("vbaProject.bin", StringComparison.OrdinalIgnoreCase)
+            || fullName.EndsWith("vbaData.xml", StringComparison.OrdinalIgnoreCase)
+            || (fullName.Contains("activeX/", StringComparison.OrdinalIgnoreCase)
+                && fullName.EndsWith(".bin", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool HasDangerousExternalRelationship(ZipArchiveEntry entry)
+    {
+        if (entry.Length <= 0 || entry.Length > MaxRelsEntryBytes)
+            return false;
+
+        int bufferSize = (int)entry.Length;
+        byte[] rented = ArrayPool<byte>.Shared.Rent(bufferSize);
+        try
+        {
+            using var s = entry.Open();
+            int totalRead = 0;
+            while (totalRead < bufferSize)
+            {
+                int n = s.Read(rented, totalRead, bufferSize - totalRead);
+                if (n <= 0)
+                    break;
+                totalRead += n;
+            }
+
+            ReadOnlySpan<byte> span = rented.AsSpan(0, totalRead);
+            // Fast-path zéro allocation : si "External" n'apparaît nulle part, inutile de parser les balises
+            if (!ContainsAsciiIgnoreCase(span, "External"u8))
+                return false;
+
+            int pos = 0;
+            while (pos < span.Length)
+            {
+                int relIdx = IndexOfAsciiIgnoreCase(span[pos..], "<Relationship"u8);
+                if (relIdx < 0)
+                    break;
+
+                int tagStart = pos + relIdx;
+                int tagEndRel = span[tagStart..].IndexOf((byte)'>');
+                if (tagEndRel < 0)
+                    break;
+
+                ReadOnlySpan<byte> tag = span.Slice(tagStart, tagEndRel + 1);
+                bool isExternal = ContainsAsciiIgnoreCase(tag, "TargetMode=\"External\""u8)
+                    || ContainsAsciiIgnoreCase(tag, "TargetMode='External'"u8);
+
+                if (isExternal && !ContainsAsciiIgnoreCase(tag, "/hyperlink"u8))
+                    return true;
+
+                pos = tagStart + tagEndRel + 1;
+            }
+
+            return false;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static bool ContainsAsciiIgnoreCase(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle)
+        => IndexOfAsciiIgnoreCase(haystack, needle) >= 0;
+
+    private static int IndexOfAsciiIgnoreCase(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle)
+    {
+        if (needle.IsEmpty)
+            return 0;
+
+        byte firstLower = (byte)(needle[0] | 0x20);
+        byte firstUpper = (byte)(needle[0] & ~0x20);
+        int limit = haystack.Length - needle.Length;
+
+        for (int i = 0; i <= limit; i++)
+        {
+            byte b = haystack[i];
+            if (b != firstLower && b != firstUpper && b != needle[0])
+                continue;
+
+            bool match = true;
+            for (int j = 1; j < needle.Length; j++)
+            {
+                byte hb = haystack[i + j];
+                byte nb = needle[j];
+                if (hb != nb && ((uint)(nb - 'A') <= ('Z' - 'A') || (uint)(nb - 'a') <= ('z' - 'a')) && (hb | 0x20) != (nb | 0x20))
+                {
+                    match = false;
+                    break;
+                }
+                if (hb != nb && !((uint)(nb - 'A') <= ('Z' - 'A') || (uint)(nb - 'a') <= ('z' - 'a')))
+                {
+                    match = false;
+                    break;
+                }
+            }
+
+            if (match)
+                return i;
+        }
+
+        return -1;
     }
 }
