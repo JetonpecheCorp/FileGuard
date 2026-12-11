@@ -43,8 +43,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Embarque le README.md à la racine du package NuGet -->
+    <!-- Embarque les README à la racine du package NuGet -->
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\README.en.md" Pack="true" PackagePath="\" />
     <!-- Documentation XML traduite en anglais (le français reste la langue par défaut) -->
     <None Include="Localization\en\FileGuard.xml" Pack="true" PackagePath="lib\net10.0\en\" Link="en\FileGuard.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

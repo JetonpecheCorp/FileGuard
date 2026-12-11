@@ -1,5 +1,7 @@
 # FileGuard
 
+**Langue / Language :** Français | [English](README.en.md)
+
 **Validation haute performance, sécurisée et 100 % compatible Native AOT des fichiers uploadés pour ASP.NET Core (.NET 10+).**
 
 `FileGuard` inspecte le contenu binaire et structurel réel des fichiers envoyés à votre API en quelques dizaines de nanosecondes, sans allouer de mémoire inutile et sans aucune dépendance externe.
@@ -19,8 +21,6 @@
 6. [Formats pris en charge](#formats-pris-en-charge)
 7. [Codes de statut (`FileValidationStatus`)](#codes-de-statut-filevalidationstatus)
 8. [Performances & Benchmarks](#performances--benchmarks)
-
----
 
 ## Pourquoi choisir FileGuard ?
 
