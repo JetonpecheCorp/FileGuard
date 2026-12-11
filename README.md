@@ -291,8 +291,8 @@ Les mesures ci-dessous ont été réalisées avec **BenchmarkDotNet** sur **.NET
 
 | Scénario testé | Temps moyen | Mémoire allouée | Interprétation |
 | :--- | ---: | ---: | :--- |
-| `IsPng_Direct` | **63,16 ns** | **64 B** *(0 B FileGuard)* | Validation instantanée sur la pile (`stackalloc`). |
-| `ValidatePolicy_SpoofedExeAsPng_FastReject` | **64,58 ns** | **64 B** *(0 B FileGuard)* | Rejet immédiat d'un exécutable déguisé dès les premiers octets. |
-| `ValidatePolicy_Jpeg_WithTrailerCheck` | **109,10 ns** | **64 B** *(0 B FileGuard)* | Contrôle de l'en-tête + vérification du marqueur de fin `FF D9`. |
-| `ValidatePolicy_Svg_SimdXssScan` (4 Ko) | **796,17 ns** | **64 B** *(0 B FileGuard)* | Analyse complète anti-XSS et anti-XXE par instructions SIMD. |
-| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1 196,07 ns** | **6 392 B** | Inspection complète du répertoire central ZIP et contrôle anti-ZIP bomb. |
+| `IsPng_Direct` | **61,33 ns** | **64 B** *(0 B FileGuard)* | Validation instantanée sur la pile (`stackalloc`). |
+| `ValidatePolicy_SpoofedExeAsPng_FastReject` | **64,40 ns** | **64 B** *(0 B FileGuard)* | Rejet immédiat d'un exécutable déguisé dès les premiers octets. |
+| `ValidatePolicy_Jpeg_WithTrailerCheck` | **93,56 ns** | **64 B** *(0 B FileGuard)* | Contrôle de l'en-tête + vérification du marqueur de fin `FF D9`. |
+| `ValidatePolicy_Svg_SimdXssScan` (4 Ko) | **1 040,22 ns** | **64 B** *(0 B FileGuard)* | Analyse complète anti-XSS (y compris tout attribut `on*=`) et anti-XXE par instructions SIMD. |
+| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1 141,65 ns** | **6 392 B** | Inspection complète du répertoire central ZIP, anti-ZIP bomb et anti-macros/liens externes. |

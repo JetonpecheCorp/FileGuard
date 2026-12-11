@@ -291,8 +291,8 @@ Measurements below were recorded with **BenchmarkDotNet** on **.NET 10**:
 
 | Benchmark | Mean | Allocated | Interpretation |
 | :--- | ---: | ---: | :--- |
-| `IsPng_Direct` | **63.16 ns** | **64 B** *(0 B FileGuard)* | Instant validation on the stack (`stackalloc`). |
-| `ValidatePolicy_SpoofedExeAsPng_FastReject` | **64.58 ns** | **64 B** *(0 B FileGuard)* | Immediate rejection of a disguised executable from its first bytes. |
-| `ValidatePolicy_Jpeg_WithTrailerCheck` | **109.10 ns** | **64 B** *(0 B FileGuard)* | Header check + `FF D9` trailer marker verification. |
-| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **796.17 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS and anti-XXE scan. |
-| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1,196.07 ns** | **6,392 B** | Full ZIP central directory inspection and anti-ZIP bomb check. |
+| `IsPng_Direct` | **61.33 ns** | **64 B** *(0 B FileGuard)* | Instant validation on the stack (`stackalloc`). |
+| `ValidatePolicy_SpoofedExeAsPng_FastReject` | **64.40 ns** | **64 B** *(0 B FileGuard)* | Immediate rejection of a disguised executable from its first bytes. |
+| `ValidatePolicy_Jpeg_WithTrailerCheck` | **93.56 ns** | **64 B** *(0 B FileGuard)* | Header check + `FF D9` trailer marker verification. |
+| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **1,040.22 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS (including all `on*=` attributes) and anti-XXE scan. |
+| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1,141.65 ns** | **6,392 B** | Full ZIP central directory inspection, anti-ZIP bomb, and anti-macro/external link check. |
