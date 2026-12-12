@@ -287,8 +287,23 @@ Measurements recorded with **BenchmarkDotNet** on **.NET 10**:
 
 | Benchmark | Mean | Allocated | Interpretation |
 | :--- | ---: | ---: | :--- |
-| `IsPng_Direct` | **61.33 ns** | **64 B** *(0 B FileGuard)* | Instant validation on the stack (`stackalloc`). |
-| `ValidatePolicy_SpoofedExeAsPng_FastReject` | **64.40 ns** | **64 B** *(0 B FileGuard)* | Immediate rejection of a disguised executable from its first bytes. |
-| `ValidatePolicy_Jpeg_WithTrailerCheck` | **93.56 ns** | **64 B** *(0 B FileGuard)* | Header check + `FF D9` trailer marker verification. |
-| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **1,040.22 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS (`on*=`) and anti-XXE scan. |
-| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1,141.65 ns** | **6,392 B** | Full ZIP central directory inspection, anti-ZIP bomb, and anti-macro/external link check. |
+| `HasValidFileName_Simd` | **23.62 ns** | **0 B** | SIMD-accelerated file name validation (zero allocation). |
+| `IsPng_Direct` | **71.00 ns** | **64 B** *(0 B FileGuard)* | Instant validation on the stack (`stackalloc`). |
+| `ValidatePolicy_SpoofedExeAsPng_FastReject` | **75.94 ns** | **64 B** *(0 B FileGuard)* | Immediate rejection of a disguised executable from its first bytes. |
+| `ValidatePolicy_CustomFormat_Precompiled` | **101.97 ns** | **64 B** *(0 B FileGuard)* | Precompiled custom format (`FrozenDictionary` + `Span<char>`). |
+| `ValidatePolicy_Jpeg_WithTrailerCheck` | **106.27 ns** | **64 B** *(0 B FileGuard)* | Header check + `FF D9` trailer marker verification. |
+| `ValidatePolicy_Png_WithPixelFloodAndFileName` | **169.54 ns** | **128 B** *(0 B FileGuard)* | Image dimensions check (`WithMaxImageDimensions`) + file name check (2 calls). |
+| `Sanitize_DirtyCsv_Sync` | **434.98 ns** | **256 B** | Full neutralization of dangerous CSV formulas. |
+| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1,335.42 ns** | **6,392 B** | Full ZIP central directory inspection, anti-ZIP bomb, and anti-macro/external link check. |
+| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **1,633.65 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS (`on*=`) and anti-XXE scan. |
+| `Sanitize_DirtySvg_Sync` | **2,781.32 ns** | **19,696 B** | Full XML reconstruction stripping `<script>`, `on*=`, and XXE. |
+
+### How to read these numbers simply
+
+* **Imperceptible to your users:** 1 millisecond equals 1,000,000 nanoseconds. Even the heaviest operation (rebuilding and cleaning a malicious SVG in `2,781 ns`) takes **less than 0.003 milliseconds** — over **10,000 times faster** than the blink of an eye.
+* **Zero pressure on server memory:** whenever you see **`0 B`** (or `64 B`, which comes solely from ASP.NET Core), `FileGuard` leaves zero garbage behind in RAM. Even under thousands of uploads per second, your server stays fast and responsive.
+* **Bad files are stopped immediately:** a fake `.png` hiding an executable (`.exe`) is rejected in **`75.94 ns`**, without even reading the rest of the file.
+
+### Conclusion
+
+`FileGuard` gives you production-grade protection (anti-spoofing, anti-scripts, anti-macros, anti-image/ZIP bombs, and automatic cleaning) at virtually zero cost to your API. Your users and your server stay safe **without giving up speed**.
