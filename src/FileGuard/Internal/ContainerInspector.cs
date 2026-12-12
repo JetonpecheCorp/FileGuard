@@ -12,7 +12,9 @@ internal static class ContainerInspector
     private const long MinSizeForRatioCheck = 1_048_576L; // 1 Mio
     private const int MaxRelsEntryBytes = 1_048_576; // 1 Mio max par fichier .rels inspecté
 
-    public static FileValidationStatus ValidateOfficeContainer(
+    private const int MaxMimeTypeBytes = 128;
+
+    public static FileValidationStatus ValidateArchiveContainer(
         Stream stream,
         InspectionKind kind,
         int? maxEntries = null,
@@ -21,13 +23,20 @@ internal static class ContainerInspector
         int effectiveMaxEntries = maxEntries ?? DefaultMaxEntries;
         long effectiveMaxUncompressed = maxTotalUncompressedBytes ?? DefaultMaxTotalUncompressedBytes;
 
+        bool isOffice = kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx;
+        bool isOpenDocument = kind is InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp;
+
         try
         {
             stream.Position = 0;
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
 
             if (archive.Entries.Count == 0)
-                return FileValidationStatus.InvalidContentStructure;
+            {
+                return kind == InspectionKind.ArchiveZip
+                    ? FileValidationStatus.Valid
+                    : FileValidationStatus.InvalidContentStructure;
+            }
 
             // 1. Nombre d'entrées anormalement élevé -> ZIP Bomb
             if (archive.Entries.Count > effectiveMaxEntries)
@@ -35,6 +44,8 @@ internal static class ContainerInspector
 
             bool hasContentTypes = false;
             bool hasSpecificFolder = false;
+            bool hasOdfMimeType = false;
+            bool hasOdfContentXml = false;
             long totalUncompressedSize = 0;
 
             string expectedPrefix = kind switch
@@ -45,14 +56,22 @@ internal static class ContainerInspector
                 _ => string.Empty
             };
 
+            ReadOnlySpan<byte> expectedOdfMime = kind switch
+            {
+                InspectionKind.OpenDocumentOdt => "application/vnd.oasis.opendocument.text"u8,
+                InspectionKind.OpenDocumentOds => "application/vnd.oasis.opendocument.spreadsheet"u8,
+                InspectionKind.OpenDocumentOdp => "application/vnd.oasis.opendocument.presentation"u8,
+                _ => default
+            };
+
             foreach (var entry in archive.Entries)
             {
                 // Protection contre les tailles négatives (en-têtes falsifiés)
                 if (entry.Length < 0 || entry.CompressedLength < 0)
                     return FileValidationStatus.InvalidContentStructure;
 
-                // Protection Path Traversal (Zip Slip)
-                if (entry.FullName.Contains("..", StringComparison.Ordinal))
+                // Protection Path Traversal (Zip Slip) : "..", chemins absolus ou lecteurs Windows
+                if (IsPathTraversalEntry(entry.FullName))
                     return FileValidationStatus.InvalidContentStructure;
 
                 // 2. Accumulation et contrôle de la taille décompressée totale -> ZIP Bomb
@@ -70,28 +89,54 @@ internal static class ContainerInspector
                     }
                 }
 
-                // 4. Blocage des macros VBA et objets ActiveX embarqués
-                if (IsDangerousOfficeEntry(entry.FullName))
-                    return FileValidationStatus.DangerousContentDetected;
-
-                // 5. Inspection des relations externes (.rels) contre l'injection de modèles distants / exfiltration
-                if (entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) && HasDangerousExternalRelationship(entry))
-                    return FileValidationStatus.DangerousContentDetected;
-
-                // 6. Vérification de la signature structurelle OpenXML
-                if (entry.FullName.Equals("[Content_Types].xml", StringComparison.OrdinalIgnoreCase))
+                if (isOffice)
                 {
-                    hasContentTypes = true;
+                    // 4. Blocage des macros VBA et objets ActiveX embarqués
+                    if (IsDangerousOfficeEntry(entry.FullName))
+                        return FileValidationStatus.DangerousContentDetected;
+
+                    // 5. Inspection des relations externes (.rels) contre l'injection de modèles distants / exfiltration
+                    if (entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) && HasDangerousExternalRelationship(entry))
+                        return FileValidationStatus.DangerousContentDetected;
+
+                    // 6. Vérification de la signature structurelle OpenXML
+                    if (entry.FullName.Equals("[Content_Types].xml", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasContentTypes = true;
+                    }
+                    else if (entry.FullName.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasSpecificFolder = true;
+                    }
                 }
-                else if (entry.FullName.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase))
+                else if (isOpenDocument)
                 {
-                    hasSpecificFolder = true;
+                    if (entry.FullName.Equals("mimetype", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasOdfMimeType = MatchesOdfMimeType(entry, expectedOdfMime);
+                    }
+                    else if (entry.FullName.Equals("content.xml", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasOdfContentXml = true;
+                    }
                 }
             }
 
-            return (hasContentTypes && hasSpecificFolder)
-                ? FileValidationStatus.Valid
-                : FileValidationStatus.InvalidContentStructure;
+            if (isOffice)
+            {
+                return (hasContentTypes && hasSpecificFolder)
+                    ? FileValidationStatus.Valid
+                    : FileValidationStatus.InvalidContentStructure;
+            }
+
+            if (isOpenDocument)
+            {
+                return (hasOdfMimeType && hasOdfContentXml)
+                    ? FileValidationStatus.Valid
+                    : FileValidationStatus.InvalidContentStructure;
+            }
+
+            return FileValidationStatus.Valid;
         }
         catch (OverflowException)
         {
@@ -103,6 +148,40 @@ internal static class ContainerInspector
             // Archive ZIP corrompue ou tronquée
             return FileValidationStatus.InvalidContentStructure;
         }
+    }
+
+    private static bool IsPathTraversalEntry(string fullName)
+    {
+        if (fullName.Length == 0)
+            return false;
+
+        if (fullName[0] is '/' or '\\')
+            return true;
+
+        if (fullName.Length >= 2 && fullName[1] == ':')
+            return true;
+
+        return fullName.Contains("..", StringComparison.Ordinal);
+    }
+
+    private static bool MatchesOdfMimeType(ZipArchiveEntry entry, ReadOnlySpan<byte> expectedMime)
+    {
+        if (entry.Length <= 0 || entry.Length > MaxMimeTypeBytes)
+            return false;
+
+        Span<byte> buffer = stackalloc byte[(int)entry.Length];
+        using var s = entry.Open();
+        int totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            int n = s.Read(buffer[totalRead..]);
+            if (n <= 0)
+                break;
+            totalRead += n;
+        }
+
+        ReadOnlySpan<byte> content = buffer[..totalRead].Trim(" \t\r\n"u8);
+        return content.SequenceEqual(expectedMime);
     }
 
     private static bool IsDangerousOfficeEntry(string fullName)

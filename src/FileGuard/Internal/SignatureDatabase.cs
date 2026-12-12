@@ -15,7 +15,12 @@ internal enum InspectionKind
     Xml = 7,
     Svg = 8,
     Pdf = 9,
-    Jpeg = 10
+    Jpeg = 10,
+    OpenDocumentOdt = 11,
+    OpenDocumentOds = 12,
+    OpenDocumentOdp = 13,
+    ArchiveZip = 14,
+    Png = 15
 }
 
 internal readonly struct MagicSignature(byte[] pattern, int offset = 0, byte[]? mask = null)
@@ -46,11 +51,13 @@ internal sealed class FormatDefinition
 {
     public required InspectionKind Kind { get; init; }
     public required MagicSignature[] Signatures { get; init; }
+    public int RequiredHeaderSize { get; init; } = 64;
 }
 
 internal static class SignatureDatabase
 {
     private static readonly byte[] ZipHeader = [0x50, 0x4B, 0x03, 0x04];
+    private static readonly byte[] ZipEmptyHeader = [0x50, 0x4B, 0x05, 0x06];
 
     // Définitions des signatures statiques
     private static readonly FormatDefinition JpgDef = new()
@@ -61,7 +68,7 @@ internal static class SignatureDatabase
 
     private static readonly FormatDefinition PngDef = new()
     {
-        Kind = InspectionKind.BinarySignatureOnly,
+        Kind = InspectionKind.Png,
         Signatures = [new MagicSignature([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])]
     };
 
@@ -106,6 +113,26 @@ internal static class SignatureDatabase
             new MagicSignature("ftypheic"u8.ToArray(), offset: 4),
             new MagicSignature("ftypheix"u8.ToArray(), offset: 4),
             new MagicSignature("ftypmif1"u8.ToArray(), offset: 4)
+        ]
+    };
+
+    private static readonly FormatDefinition AvifDef = new()
+    {
+        Kind = InspectionKind.BinarySignatureOnly,
+        Signatures =
+        [
+            new MagicSignature("ftypavif"u8.ToArray(), offset: 4),
+            new MagicSignature("ftypavis"u8.ToArray(), offset: 4)
+        ]
+    };
+
+    private static readonly FormatDefinition TiffDef = new()
+    {
+        Kind = InspectionKind.BinarySignatureOnly,
+        Signatures =
+        [
+            new MagicSignature([0x49, 0x49, 0x2A, 0x00]), // Little-endian (II*)
+            new MagicSignature([0x4D, 0x4D, 0x00, 0x2A])  // Big-endian (MM*)
         ]
     };
 
@@ -199,6 +226,30 @@ internal static class SignatureDatabase
         Signatures = []
     };
 
+    private static readonly FormatDefinition RtfDef = new()
+    {
+        Kind = InspectionKind.BinarySignatureOnly,
+        Signatures = [new MagicSignature("{\\rtf"u8.ToArray())]
+    };
+
+    private static readonly FormatDefinition OdtDef = new()
+    {
+        Kind = InspectionKind.OpenDocumentOdt,
+        Signatures = [new MagicSignature(ZipHeader)]
+    };
+
+    private static readonly FormatDefinition OdsDef = new()
+    {
+        Kind = InspectionKind.OpenDocumentOds,
+        Signatures = [new MagicSignature(ZipHeader)]
+    };
+
+    private static readonly FormatDefinition OdpDef = new()
+    {
+        Kind = InspectionKind.OpenDocumentOdp,
+        Signatures = [new MagicSignature(ZipHeader)]
+    };
+
     private static readonly FormatDefinition Mp3Def = new()
     {
         Kind = InspectionKind.BinarySignatureOnly,
@@ -244,6 +295,61 @@ internal static class SignatureDatabase
         ]
     };
 
+    private static readonly FormatDefinition AacDef = new()
+    {
+        Kind = InspectionKind.BinarySignatureOnly,
+        Signatures =
+        [
+            new MagicSignature([0xFF, 0xF1]), // ADTS MPEG-4
+            new MagicSignature([0xFF, 0xF9])  // ADTS MPEG-2
+        ]
+    };
+
+    // Ogg Opus (RFC 7845) : "OggS" à l'offset 0 et "OpusHead" à l'offset 28
+    private static readonly FormatDefinition OpusDef = new()
+    {
+        Kind = InspectionKind.BinarySignatureOnly,
+        Signatures =
+        [
+            new MagicSignature(
+                pattern:
+                [
+                    0x4F, 0x67, 0x67, 0x53, // OggS
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0x4F, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64 // OpusHead
+                ],
+                mask:
+                [
+                    0xFF, 0xFF, 0xFF, 0xFF,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+                ])
+        ]
+    };
+
+    private static readonly FormatDefinition ZipDef = new()
+    {
+        Kind = InspectionKind.ArchiveZip,
+        Signatures =
+        [
+            new MagicSignature(ZipHeader),
+            new MagicSignature(ZipEmptyHeader)
+        ]
+    };
+
+    private static readonly FormatDefinition GzipDef = new()
+    {
+        Kind = InspectionKind.BinarySignatureOnly,
+        Signatures = [new MagicSignature([0x1F, 0x8B])]
+    };
+
+    private static readonly FormatDefinition TarDef = new()
+    {
+        Kind = InspectionKind.BinarySignatureOnly,
+        RequiredHeaderSize = 264,
+        Signatures = [new MagicSignature("ustar"u8.ToArray(), offset: 257)]
+    };
+
     /// <summary>
     /// Résout la définition de format autorisée pour une extension donnée selon la politique.
     /// En mode strict, l'extension du fichier doit correspondre à un flag actif dans la politique.
@@ -261,6 +367,7 @@ internal static class SignatureDatabase
         if (policy.CustomRules.Count > 0)
         {
             List<MagicSignature>? matchingCustomSigs = null;
+            int maxRequired = 64;
             for (int i = 0; i < policy.CustomRules.Count; i++)
             {
                 var rule = policy.CustomRules[i];
@@ -268,6 +375,9 @@ internal static class SignatureDatabase
                 {
                     matchingCustomSigs ??= [];
                     matchingCustomSigs.Add(rule.Signature);
+                    int needed = rule.Signature.Offset + rule.Signature.Pattern.Length;
+                    if (needed > maxRequired)
+                        maxRequired = needed;
                 }
             }
 
@@ -276,6 +386,7 @@ internal static class SignatureDatabase
                 return new FormatDefinition
                 {
                     Kind = InspectionKind.BinarySignatureOnly,
+                    RequiredHeaderSize = maxRequired,
                     Signatures = [.. matchingCustomSigs]
                 };
             }
@@ -291,7 +402,9 @@ internal static class SignatureDatabase
             "bmp"           => policy.AllowedImages.HasFlag(ImageFormat.Bmp) ? BmpDef : null,
             "svg"           => policy.AllowedImages.HasFlag(ImageFormat.Svg) ? SvgDef : null,
             "ico"           => policy.AllowedImages.HasFlag(ImageFormat.Ico) ? IcoDef : null,
-            "heic"          => policy.AllowedImages.HasFlag(ImageFormat.Heic) ? HeicDef : null,
+            "heic" or "heif" => policy.AllowedImages.HasFlag(ImageFormat.Heic) ? HeicDef : null,
+            "avif"          => policy.AllowedImages.HasFlag(ImageFormat.Avif) ? AvifDef : null,
+            "tif" or "tiff" => policy.AllowedImages.HasFlag(ImageFormat.Tiff) ? TiffDef : null,
 
             // Vidéos
             "mp4"           => policy.AllowedVideos.HasFlag(VideoFormat.Mp4) ? Mp4Def : null,
@@ -301,7 +414,7 @@ internal static class SignatureDatabase
             "mkv"           => policy.AllowedVideos.HasFlag(VideoFormat.Mkv) ? WebmMkvDef : null,
 
             // Documents
-            "pdf"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Pdf) ? PdfDef : null,
+            "pdf"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Pdf) ? PdfDef : null,
             "csv"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Csv) ? CsvDef : null,
             "docx"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Docx) ? DocxDef : null,
             "xlsx"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Xlsx) ? XlsxDef : null,
@@ -309,6 +422,10 @@ internal static class SignatureDatabase
             "txt"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Txt) ? PlainTextDef : null,
             "json"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Json) ? JsonDef : null,
             "xml"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Xml) ? XmlDef : null,
+            "rtf"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Rtf) ? RtfDef : null,
+            "odt"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Odt) ? OdtDef : null,
+            "ods"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Ods) ? OdsDef : null,
+            "odp"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Odp) ? OdpDef : null,
 
             // Audios
             "mp3"           => policy.AllowedAudios.HasFlag(AudioFormat.Mp3) ? Mp3Def : null,
@@ -316,9 +433,15 @@ internal static class SignatureDatabase
             "ogg"           => policy.AllowedAudios.HasFlag(AudioFormat.Ogg) ? OggDef : null,
             "flac"          => policy.AllowedAudios.HasFlag(AudioFormat.Flac) ? FlacDef : null,
             "m4a"           => policy.AllowedAudios.HasFlag(AudioFormat.M4a) ? M4aDef : null,
+            "aac"           => policy.AllowedAudios.HasFlag(AudioFormat.Aac) ? AacDef : null,
+            "opus"          => policy.AllowedAudios.HasFlag(AudioFormat.Opus) ? OpusDef : null,
+
+            // Archives génériques
+            "zip"           => policy.AllowedArchives.HasFlag(ArchiveFormat.Zip) ? ZipDef : null,
+            "gz" or "gzip"  => policy.AllowedArchives.HasFlag(ArchiveFormat.Gzip) ? GzipDef : null,
+            "tar"           => policy.AllowedArchives.HasFlag(ArchiveFormat.Tar) ? TarDef : null,
 
             _ => null
         };
     }
 }
-

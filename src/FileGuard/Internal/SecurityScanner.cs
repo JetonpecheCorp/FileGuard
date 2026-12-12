@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -29,9 +30,70 @@ internal static class SecurityScanner
         StringComparison.OrdinalIgnoreCase);
 
     private const int MaxDecompressedPdfStreamBytes = 10 * 1_048_576; // 10 Mio max par flux PDF décompressé
+    private const long MaxTotalDecompressedPdfBytes = 50 * 1_048_576L; // 50 Mio max cumulés sur tous les flux d'un PDF
+    private const int MaxPdfCompressedStreams = 100; // 100 flux compressés max par PDF (anti-DoS multi-flux)
 
     // Motifs PDF dangereux (actions automatiques, JS embarqué, lancement d'exécutables)
     private static readonly SearchValues<byte> PdfSlashMarker = SearchValues.Create([(byte)'/']);
+
+    // Caractères interdits dans un nom de fichier (contrôle 0x00-0x1F, 0x7F, séparateurs de chemin, caractères réservés)
+    private static readonly SearchValues<char> InvalidFileNameChars = SearchValues.Create(
+        "\0\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x7F/\\<>:\"|?*");
+
+    /// <summary>
+    /// Valide un nom de fichier en zéro allocation (anti-Path Traversal, caractères de contrôle/interdits,
+    /// longueur maximale et blocage des doubles extensions exécutables de type <c>malware.exe.png</c>).
+    /// </summary>
+    public static bool IsValidFileName(ReadOnlySpan<char> fileName, int maxLength)
+    {
+        if (fileName.IsEmpty || fileName.Length > maxLength)
+            return false;
+
+        // Rejeter les espaces en début/fin ou un point final (contournement de normalisation Windows)
+        if (char.IsWhiteSpace(fileName[0]) || char.IsWhiteSpace(fileName[^1]) || fileName[^1] == '.')
+            return false;
+
+        // Scan vectoriel SIMD des caractères de contrôle, séparateurs de chemin et caractères interdits
+        if (fileName.ContainsAny(InvalidFileNameChars))
+            return false;
+
+        // Bloquer toute séquence ".." (Path Traversal)
+        if (fileName.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        // Détecter les doubles extensions exécutables/scripts suspectes (ex: payload.exe.png, shell.php.jpg)
+        int lastDot = fileName.LastIndexOf('.');
+        if (lastDot > 0)
+        {
+            ReadOnlySpan<char> nameWithoutExt = fileName[..lastDot];
+            int prevDot = nameWithoutExt.LastIndexOf('.');
+            if (prevDot >= 0 && prevDot + 1 < nameWithoutExt.Length)
+            {
+                ReadOnlySpan<char> innerExt = nameWithoutExt[(prevDot + 1)..];
+                if (IsDangerousExecutableExtension(innerExt))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsDangerousExecutableExtension(ReadOnlySpan<char> ext)
+    {
+        if (ext.Length is < 2 or > 5)
+            return false;
+
+        Span<char> lower = stackalloc char[ext.Length];
+        int written = ext.ToLowerInvariant(lower);
+        return lower[..written] switch
+        {
+            "exe" or "dll" or "bat" or "cmd" or "com" or "scr" or "pif"
+                or "ps1" or "vbs" or "vbe" or "js" or "jse" or "wsf" or "wsh"
+                or "msi" or "msp" or "sh" or "php" or "phtml" or "asp" or "aspx"
+                or "jsp" or "jspx" or "cgi" or "hta" => true,
+            _ => false
+        };
+    }
 
     public static FileValidationStatus ValidateTextBasedContent(
         ReadOnlySpan<byte> fileBytes,
@@ -149,6 +211,123 @@ internal static class SecurityScanner
     }
 
     /// <summary>
+    /// Lit la largeur et la hauteur en pixels depuis l'en-tête binaire d'une image (PNG, GIF, BMP, WebP, JPEG)
+    /// en zéro allocation pour bloquer les « bombes d'image » (pixel flood).
+    /// </summary>
+    public static bool TryReadImageDimensions(ReadOnlySpan<byte> data, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+
+        if (data.Length < 10)
+            return false;
+
+        // PNG : signature 8 octets + IHDR (4 len + 4 "IHDR" + 4 width BE + 4 height BE)
+        if (data.Length >= 24 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
+            && data.Slice(12, 4).SequenceEqual("IHDR"u8))
+        {
+            uint w = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(16, 4));
+            uint h = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(20, 4));
+            if (w == 0 || h == 0 || w > int.MaxValue || h > int.MaxValue)
+                return false;
+            width = (int)w;
+            height = (int)h;
+            return true;
+        }
+
+        // GIF87a / GIF89a : width LE @ 6, height LE @ 8
+        if (data[0] == (byte)'G' && data[1] == (byte)'I' && data[2] == (byte)'F')
+        {
+            width = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(6, 2));
+            height = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(8, 2));
+            return width > 0 && height > 0;
+        }
+
+        // BMP : "BM", DIB header width LE @ 18, height LE @ 22 (peut être négatif pour top-down)
+        if (data.Length >= 26 && data[0] == 0x42 && data[1] == 0x4D)
+        {
+            int w = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(18, 4));
+            int h = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(22, 4));
+            if (w <= 0 || h == 0 || h == int.MinValue)
+                return false;
+            width = w;
+            height = Math.Abs(h);
+            return true;
+        }
+
+        // WebP : "RIFF" + 4 + "WEBP" + chunk ("VP8X", "VP8 ", "VP8L")
+        if (data.Length >= 30 && data[..4].SequenceEqual("RIFF"u8) && data.Slice(8, 4).SequenceEqual("WEBP"u8))
+        {
+            ReadOnlySpan<byte> chunk = data.Slice(12, 4);
+            if (chunk.SequenceEqual("VP8X"u8))
+            {
+                width = 1 + (data[24] | (data[25] << 8) | (data[26] << 16));
+                height = 1 + (data[27] | (data[28] << 8) | (data[29] << 16));
+                return width > 0 && height > 0;
+            }
+            if (chunk.SequenceEqual("VP8 "u8))
+            {
+                width = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(26, 2)) & 0x3FFF;
+                height = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(28, 2)) & 0x3FFF;
+                return width > 0 && height > 0;
+            }
+            if (chunk.SequenceEqual("VP8L"u8) && data.Length >= 25 && data[20] == 0x2F)
+            {
+                uint bits = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(21, 4));
+                width = (int)(bits & 0x3FFF) + 1;
+                height = (int)((bits >> 14) & 0x3FFF) + 1;
+                return width > 0 && height > 0;
+            }
+            return false;
+        }
+
+        // JPEG : parcourir les marqueurs jusqu'à SOF0/SOF1/SOF2 (0xC0, 0xC1, 0xC2)
+        if (data[0] == 0xFF && data[1] == 0xD8)
+        {
+            int pos = 2;
+            while (pos + 4 < data.Length)
+            {
+                if (data[pos] != 0xFF)
+                    return false;
+
+                while (pos < data.Length && data[pos] == 0xFF)
+                    pos++;
+
+                if (pos >= data.Length)
+                    return false;
+
+                byte marker = data[pos++];
+                if (marker is 0xD9 or 0xDA) // EOI ou SOS : pas de SOF trouvé avant les pixels
+                    return false;
+
+                if (marker is >= 0xD0 and <= 0xD7 or 0x01)
+                    continue;
+
+                if (pos + 2 > data.Length)
+                    return false;
+
+                int segLen = (data[pos] << 8) | data[pos + 1];
+                if (segLen < 2)
+                    return false;
+
+                if (marker is 0xC0 or 0xC1 or 0xC2 && pos + 7 <= data.Length)
+                {
+                    height = (data[pos + 3] << 8) | data[pos + 4];
+                    width = (data[pos + 5] << 8) | data[pos + 6];
+                    return width > 0 && height > 0;
+                }
+
+                if (pos + segLen > data.Length)
+                    return false;
+
+                pos += segLen;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Vérifie qu'un fichier JPEG se termine bien par le marqueur EOI (FF D9), en ignorant d'éventuels octets nuls de padding.
     /// </summary>
     public static FileValidationStatus ValidateJpegTrailer(ReadOnlySpan<byte> tailBytes)
@@ -261,6 +440,8 @@ internal static class SecurityScanner
         ReadOnlySpan<byte> streamKeyword = "stream"u8;
         ReadOnlySpan<byte> endstreamKeyword = "endstream"u8;
         int searchOffset = 0;
+        int compressedStreamCount = 0;
+        long totalDecompressedBytes = 0;
 
         while (searchOffset < pdfBytes.Length)
         {
@@ -303,7 +484,10 @@ internal static class SecurityScanner
 
             if (isFlate && !streamData.IsEmpty)
             {
-                var status = DecompressAndScanPdfStream(streamData);
+                if (++compressedStreamCount > MaxPdfCompressedStreams)
+                    return FileValidationStatus.ZipBomb;
+
+                var status = DecompressAndScanPdfStream(streamData, ref totalDecompressedBytes);
                 if (status != FileValidationStatus.Valid)
                     return status;
             }
@@ -314,7 +498,9 @@ internal static class SecurityScanner
         return FileValidationStatus.Valid;
     }
 
-    private static FileValidationStatus DecompressAndScanPdfStream(ReadOnlySpan<byte> compressedData)
+    private static FileValidationStatus DecompressAndScanPdfStream(
+        ReadOnlySpan<byte> compressedData,
+        ref long totalDecompressedBytes)
     {
         byte[]? inputCopy = ArrayPool<byte>.Shared.Rent(compressedData.Length);
         byte[]? outputBuffer = ArrayPool<byte>.Shared.Rent(8192);
@@ -329,6 +515,10 @@ internal static class SecurityScanner
             while ((read = zlib.Read(outputBuffer, 0, outputBuffer.Length)) > 0)
             {
                 if (msOut.Length + read > MaxDecompressedPdfStreamBytes)
+                    return FileValidationStatus.ZipBomb;
+
+                totalDecompressedBytes += read;
+                if (totalDecompressedBytes > MaxTotalDecompressedPdfBytes)
                     return FileValidationStatus.ZipBomb;
 
                 msOut.Write(outputBuffer, 0, read);

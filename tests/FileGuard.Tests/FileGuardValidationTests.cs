@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Builder;
 
 namespace FileGuard.Tests;
 
+[Collection("FilePolicyRegistry")]
 public sealed class FileGuardValidationTests : IDisposable
 {
     public FileGuardValidationTests()

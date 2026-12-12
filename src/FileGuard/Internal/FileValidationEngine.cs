@@ -7,8 +7,9 @@ namespace FileGuard.Internal;
 
 internal static class FileValidationEngine
 {
-    private const int HeaderBufferSize = 64;
-    private const int PlainTextSampleSize = 8192; // 8 Ko suffisent pour vérifier qu'un CSV/TXT est du texte pur
+    private const int DefaultHeaderBufferSize = 64;
+    private const int PlainTextSampleSize = 8192; // 8 Ko suffisent pour vérifier qu'un TXT est du texte pur
+    private const long MaxFullInspectionBytes = 256 * 1_048_576L; // Plafond de sécurité 256 Mio contre dépassement d'int / OOM
 
     public static FileValidationStatus Validate(IFormFile? file, FileValidationPolicy policy)
     {
@@ -26,7 +27,11 @@ internal static class FileValidationEngine
             if (stream.CanSeek)
                 originalPosition = stream.Position;
 
-            return InspectStreamSync(stream, file.Length, definition!, policy);
+            var status = InspectStreamSync(stream, file.Length, definition!, policy);
+            if (status != FileValidationStatus.Valid)
+                return status;
+
+            return InvokeCustomValidatorSync(policy.CustomValidator, stream, file.FileName);
         }
         catch
         {
@@ -58,7 +63,11 @@ internal static class FileValidationEngine
             if (stream.CanSeek)
                 originalPosition = stream.Position;
 
-            return await InspectStreamAsync(stream, file.Length, definition!, policy, cancellationToken);
+            var status = await InspectStreamAsync(stream, file.Length, definition!, policy, cancellationToken);
+            if (status != FileValidationStatus.Valid)
+                return status;
+
+            return await InvokeCustomValidatorAsync(policy.CustomValidator, stream, file.FileName, cancellationToken);
         }
         catch
         {
@@ -71,7 +80,7 @@ internal static class FileValidationEngine
         }
     }
 
-        // =========================================================================
+    // =========================================================================
     // VALIDATION DE FLUX BRUTS (CANSEEK == TRUE OU FALSE)
     // =========================================================================
 
@@ -82,6 +91,9 @@ internal static class FileValidationEngine
     {
         if (stream is null || !stream.CanRead)
             return new StreamValidationResult(FileValidationStatus.UnreadableStream, stream ?? Stream.Null);
+
+        if (policy.ValidateFileName && !SecurityScanner.IsValidFileName(fileName.AsSpan(), policy.MaxFileNameLength))
+            return new StreamValidationResult(FileValidationStatus.InvalidFileName, stream);
 
         // Si le flux est navigable, on connaît sa taille et on peut remettre Position = 0 sans wrapper
         if (stream.CanSeek)
@@ -101,7 +113,13 @@ internal static class FileValidationEngine
                 if (definition is null)
                     return new StreamValidationResult(FileValidationStatus.ExtensionNotAllowed, stream);
 
+                if (policy.SanitizeContent)
+                    return InspectAndSanitizeSync(stream, length, fileName, definition, policy);
+
                 var status = InspectStreamSync(stream, length, definition, policy);
+                if (status == FileValidationStatus.Valid)
+                    status = InvokeCustomValidatorSync(policy.CustomValidator, stream, fileName);
+
                 stream.Position = 0;
                 return new StreamValidationResult(status, stream);
             }
@@ -125,6 +143,9 @@ internal static class FileValidationEngine
         if (stream is null || !stream.CanRead)
             return new StreamValidationResult(FileValidationStatus.UnreadableStream, stream ?? Stream.Null);
 
+        if (policy.ValidateFileName && !SecurityScanner.IsValidFileName(fileName.AsSpan(), policy.MaxFileNameLength))
+            return new StreamValidationResult(FileValidationStatus.InvalidFileName, stream);
+
         if (stream.CanSeek)
         {
             long originalPos = stream.Position;
@@ -142,7 +163,13 @@ internal static class FileValidationEngine
                 if (definition is null)
                     return new StreamValidationResult(FileValidationStatus.ExtensionNotAllowed, stream);
 
+                if (policy.SanitizeContent)
+                    return await InspectAndSanitizeAsync(stream, length, fileName, definition, policy, cancellationToken);
+
                 var status = await InspectStreamAsync(stream, length, definition, policy, cancellationToken);
+                if (status == FileValidationStatus.Valid)
+                    status = await InvokeCustomValidatorAsync(policy.CustomValidator, stream, fileName, cancellationToken);
+
                 stream.Position = 0;
                 return new StreamValidationResult(status, stream);
             }
@@ -154,6 +181,51 @@ internal static class FileValidationEngine
         }
 
         return await ValidateNonSeekableStreamAsync(stream, fileName, policy, cancellationToken);
+    }
+
+    // =========================================================================
+    // VALIDATION + NETTOYAGE (SANITIZATION) POUR IFORMFILE
+    // =========================================================================
+
+    public static StreamValidationResult ValidateAndSanitize(IFormFile? file, FileValidationPolicy policy)
+    {
+        if (!TryPreValidate(file, policy, out var definition, out var preStatus))
+            return new StreamValidationResult(preStatus, Stream.Null);
+
+        try
+        {
+            using var sourceStream = file!.OpenReadStream();
+            if (!sourceStream.CanRead)
+                return new StreamValidationResult(FileValidationStatus.UnreadableStream, Stream.Null);
+
+            return InspectAndSanitizeSync(sourceStream, file.Length, file.FileName, definition!, policy);
+        }
+        catch
+        {
+            return new StreamValidationResult(FileValidationStatus.UnreadableStream, Stream.Null);
+        }
+    }
+
+    public static async ValueTask<StreamValidationResult> ValidateAndSanitizeAsync(
+        IFormFile? file,
+        FileValidationPolicy policy,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryPreValidate(file, policy, out var definition, out var preStatus))
+            return new StreamValidationResult(preStatus, Stream.Null);
+
+        try
+        {
+            await using var sourceStream = file!.OpenReadStream();
+            if (!sourceStream.CanRead)
+                return new StreamValidationResult(FileValidationStatus.UnreadableStream, Stream.Null);
+
+            return await InspectAndSanitizeAsync(sourceStream, file.Length, file.FileName, definition!, policy, cancellationToken);
+        }
+        catch
+        {
+            return new StreamValidationResult(FileValidationStatus.UnreadableStream, Stream.Null);
+        }
     }
 
     private static StreamValidationResult ValidateNonSeekableStreamSync(
@@ -169,10 +241,9 @@ internal static class FileValidationEngine
         if (definition is null)
             return new StreamValidationResult(FileValidationStatus.ExtensionNotAllowed, stream);
 
-        // Déterminer combien d'octets doivent être mis en cache pour l'inspection
-        bool needsFullBuffer = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv
-            or InspectionKind.Json or InspectionKind.Pdf or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx
-            or InspectionKind.OfficePptx;
+        bool needsFullBuffer = NeedsFullInspection(definition.Kind)
+            || policy.CustomValidator is not null
+            || (policy.SanitizeContent && IsSanitizableKind(definition.Kind));
 
         int maxAllowedBytes = policy.MaxFileSize.HasValue
             ? (int)Math.Min(policy.MaxFileSize.Value.Bytes, int.MaxValue - 1)
@@ -180,7 +251,7 @@ internal static class FileValidationEngine
 
         if (!needsFullBuffer)
         {
-            int sampleTarget = definition.Signatures.Length == 0 ? PlainTextSampleSize : HeaderBufferSize;
+            int sampleTarget = definition.Signatures.Length == 0 ? PlainTextSampleSize : definition.RequiredHeaderSize;
             int toRead = Math.Min(sampleTarget, maxAllowedBytes);
             byte[] prefixBuffer = new byte[toRead];
             int read = ReadExactAtMost(stream, prefixBuffer);
@@ -203,13 +274,13 @@ internal static class FileValidationEngine
             FileValidationStatus status = definition.Signatures.Length == 0
                 ? SecurityScanner.ValidateTextBasedContent(prefixBuffer.AsSpan(0, read), definition.Kind)
                 : (MatchesAnySignature(prefixBuffer.AsSpan(0, read), definition.Signatures)
-                    ? FileValidationStatus.Valid
+                    ? CheckImageDimensions(prefixBuffer.AsSpan(0, read), policy)
                     : FileValidationStatus.InvalidSignature);
 
             return new StreamValidationResult(status, replayStream);
         }
 
-        // Lecture bornée pour les formats nécessitant une inspection complète (Office, PDF, XML, SVG, CSV)
+        // Lecture bornée pour les formats nécessitant une inspection complète (Office, OpenDocument, ZIP, JPEG, PDF, XML, SVG, CSV, JSON ou validateur personnalisé)
         using var bufferMs = new MemoryStream();
         byte[] chunk = ArrayPool<byte>.Shared.Rent(8192);
         try
@@ -239,7 +310,13 @@ internal static class FileValidationEngine
         byte[] fullBytes = bufferMs.ToArray();
         bufferMs.Position = 0;
 
+        if (policy.SanitizeContent)
+            return InspectAndSanitizeSync(bufferMs, fullBytes.Length, fileName, definition, policy);
+
         FileValidationStatus fullStatus = InspectStreamSync(bufferMs, fullBytes.Length, definition, policy);
+        if (fullStatus == FileValidationStatus.Valid)
+            fullStatus = InvokeCustomValidatorSync(policy.CustomValidator, bufferMs, fileName);
+
         return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullBytes.Length, stream));
     }
 
@@ -257,9 +334,9 @@ internal static class FileValidationEngine
         if (definition is null)
             return new StreamValidationResult(FileValidationStatus.ExtensionNotAllowed, stream);
 
-        bool needsFullBuffer = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv
-            or InspectionKind.Json or InspectionKind.Pdf or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx
-            or InspectionKind.OfficePptx;
+        bool needsFullBuffer = NeedsFullInspection(definition.Kind)
+            || policy.CustomValidator is not null
+            || (policy.SanitizeContent && IsSanitizableKind(definition.Kind));
 
         int maxAllowedBytes = policy.MaxFileSize.HasValue
             ? (int)Math.Min(policy.MaxFileSize.Value.Bytes, int.MaxValue - 1)
@@ -267,10 +344,10 @@ internal static class FileValidationEngine
 
         if (!needsFullBuffer)
         {
-            int sampleTarget = definition.Signatures.Length == 0 ? PlainTextSampleSize : HeaderBufferSize;
+            int sampleTarget = definition.Signatures.Length == 0 ? PlainTextSampleSize : definition.RequiredHeaderSize;
             int toRead = Math.Min(sampleTarget, maxAllowedBytes);
             byte[] prefixBuffer = new byte[toRead];
-            int read = await ReadExactAtMostAsync(stream, prefixBuffer, cancellationToken);
+            int read = await ReadExactAtMostAsync(stream, prefixBuffer.AsMemory(0, toRead), cancellationToken);
 
             if (read == 0)
                 return new StreamValidationResult(FileValidationStatus.EmptyFile, stream);
@@ -289,7 +366,7 @@ internal static class FileValidationEngine
             FileValidationStatus status = definition.Signatures.Length == 0
                 ? SecurityScanner.ValidateTextBasedContent(prefixBuffer.AsSpan(0, read), definition.Kind)
                 : (MatchesAnySignature(prefixBuffer.AsSpan(0, read), definition.Signatures)
-                    ? FileValidationStatus.Valid
+                    ? CheckImageDimensions(prefixBuffer.AsSpan(0, read), policy)
                     : FileValidationStatus.InvalidSignature);
 
             return new StreamValidationResult(status, replayStream);
@@ -300,7 +377,7 @@ internal static class FileValidationEngine
         try
         {
             int bytesRead;
-            while ((bytesRead = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+            while ((bytesRead = await stream.ReadAsync(chunk.AsMemory(0, chunk.Length), cancellationToken)) > 0)
             {
                 if (bufferMs.Length + bytesRead > maxAllowedBytes)
                 {
@@ -324,8 +401,246 @@ internal static class FileValidationEngine
         byte[] fullBytes = bufferMs.ToArray();
         bufferMs.Position = 0;
 
+        if (policy.SanitizeContent)
+            return await InspectAndSanitizeAsync(bufferMs, fullBytes.Length, fileName, definition, policy, cancellationToken);
+
         FileValidationStatus fullStatus = await InspectStreamAsync(bufferMs, fullBytes.Length, definition, policy, cancellationToken);
+        if (fullStatus == FileValidationStatus.Valid)
+            fullStatus = await InvokeCustomValidatorAsync(policy.CustomValidator, bufferMs, fileName, cancellationToken);
+
         return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullBytes.Length, stream));
+    }
+
+    private static bool NeedsFullInspection(InspectionKind kind) => kind is
+        InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv
+        or InspectionKind.Json or InspectionKind.Pdf or InspectionKind.Jpeg
+        or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx
+        or InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp
+        or InspectionKind.ArchiveZip;
+
+    private static bool IsArchiveContainer(InspectionKind kind) => kind is
+        InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx
+        or InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp
+        or InspectionKind.ArchiveZip;
+
+    private static bool IsSanitizableKind(InspectionKind kind) => kind is
+        InspectionKind.Csv or InspectionKind.Svg or InspectionKind.Xml
+        or InspectionKind.Jpeg or InspectionKind.Png
+        or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx;
+
+    private static StreamValidationResult InspectAndSanitizeSync(
+        Stream stream,
+        long fileLength,
+        string fileName,
+        FormatDefinition definition,
+        FileValidationPolicy policy)
+    {
+        if (fileLength > MaxFullInspectionBytes)
+            return new StreamValidationResult(FileValidationStatus.FileTooLarge, Stream.Null);
+
+        if (stream.CanSeek)
+            stream.Position = 0;
+
+        int length = (int)fileLength;
+        byte[] raw = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            int read = ReadExactAtMost(stream, raw.AsSpan(0, length));
+            return ProcessSanitizationSync(raw.AsSpan(0, read), fileName, definition, policy);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(raw);
+        }
+    }
+
+    private static async ValueTask<StreamValidationResult> InspectAndSanitizeAsync(
+        Stream stream,
+        long fileLength,
+        string fileName,
+        FormatDefinition definition,
+        FileValidationPolicy policy,
+        CancellationToken cancellationToken)
+    {
+        if (fileLength > MaxFullInspectionBytes)
+            return new StreamValidationResult(FileValidationStatus.FileTooLarge, Stream.Null);
+
+        if (stream.CanSeek)
+            stream.Position = 0;
+
+        int length = (int)fileLength;
+        byte[] raw = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            int read = await ReadExactAtMostAsync(stream, raw.AsMemory(0, length), cancellationToken);
+            var result = ProcessSanitizationCore(raw.AsSpan(0, read), definition, policy);
+            if (!result.IsValid)
+                return result;
+
+            var customStatus = await InvokeCustomValidatorAsync(policy.CustomValidator, result.Stream, fileName, cancellationToken);
+            if (result.Stream.CanSeek)
+                result.Stream.Position = 0;
+
+            if (customStatus != FileValidationStatus.Valid)
+            {
+                await result.Stream.DisposeAsync();
+                return new StreamValidationResult(customStatus, Stream.Null);
+            }
+
+            return result;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(raw);
+        }
+    }
+
+    private static StreamValidationResult ProcessSanitizationSync(
+        ReadOnlySpan<byte> rawBytes,
+        string fileName,
+        FormatDefinition definition,
+        FileValidationPolicy policy)
+    {
+        var result = ProcessSanitizationCore(rawBytes, definition, policy);
+        if (!result.IsValid)
+            return result;
+
+        var customStatus = InvokeCustomValidatorSync(policy.CustomValidator, result.Stream, fileName);
+        if (result.Stream.CanSeek)
+            result.Stream.Position = 0;
+
+        if (customStatus != FileValidationStatus.Valid)
+        {
+            result.Stream.Dispose();
+            return new StreamValidationResult(customStatus, Stream.Null);
+        }
+
+        return result;
+    }
+
+    private static StreamValidationResult ProcessSanitizationCore(
+        ReadOnlySpan<byte> rawBytes,
+        FormatDefinition definition,
+        FileValidationPolicy policy)
+    {
+        // 1. Vérifier les magic bytes pour tout format binaire
+        if (definition.Signatures.Length > 0 && !MatchesAnySignature(rawBytes, definition.Signatures))
+            return new StreamValidationResult(FileValidationStatus.InvalidSignature, Stream.Null);
+
+        // 2. CSV : neutraliser les formules dangereuses
+        if (definition.Kind == InspectionKind.Csv)
+        {
+            var initial = SecurityScanner.ValidateTextBasedContent(rawBytes, InspectionKind.Csv);
+            if (initial is not (FileValidationStatus.Valid or FileValidationStatus.FormulaInjectionDetected))
+                return new StreamValidationResult(initial, Stream.Null);
+
+            var cleaned = FileSanitizer.SanitizeCsv(rawBytes);
+            var recheck = SecurityScanner.ValidateTextBasedContent(cleaned.GetBuffer().AsSpan(0, (int)cleaned.Length), InspectionKind.Csv);
+            if (recheck != FileValidationStatus.Valid)
+            {
+                cleaned.Dispose();
+                return new StreamValidationResult(recheck, Stream.Null);
+            }
+            return new StreamValidationResult(FileValidationStatus.Valid, cleaned);
+        }
+
+        // 3. SVG / XML : reconstruire proprement sans scripts ni entités externes (XXE)
+        if (definition.Kind is InspectionKind.Svg or InspectionKind.Xml)
+        {
+            if (rawBytes.IsEmpty)
+                return new StreamValidationResult(FileValidationStatus.EmptyFile, Stream.Null);
+
+            if (rawBytes.Contains((byte)0x00))
+                return new StreamValidationResult(FileValidationStatus.InvalidContentStructure, Stream.Null);
+
+            var cleaned = definition.Kind == InspectionKind.Svg
+                ? FileSanitizer.SanitizeSvg(rawBytes)
+                : FileSanitizer.SanitizeXml(rawBytes);
+
+            if (cleaned is null)
+                return new StreamValidationResult(FileValidationStatus.InvalidContentStructure, Stream.Null);
+
+            var recheck = SecurityScanner.ValidateTextBasedContent(cleaned.GetBuffer().AsSpan(0, (int)cleaned.Length), definition.Kind);
+            if (recheck != FileValidationStatus.Valid)
+            {
+                cleaned.Dispose();
+                return new StreamValidationResult(recheck, Stream.Null);
+            }
+            return new StreamValidationResult(FileValidationStatus.Valid, cleaned);
+        }
+
+        // 4. JPEG : retirer les métadonnées cachées (EXIF/GPS/commentaires) et octets après FF D9
+        if (definition.Kind == InspectionKind.Jpeg)
+        {
+            var dimStatus = CheckImageDimensions(rawBytes, policy);
+            if (dimStatus != FileValidationStatus.Valid)
+                return new StreamValidationResult(dimStatus, Stream.Null);
+
+            var cleaned = FileSanitizer.SanitizeJpeg(rawBytes);
+            if (cleaned is null)
+                return new StreamValidationResult(FileValidationStatus.InvalidContentStructure, Stream.Null);
+
+            return new StreamValidationResult(FileValidationStatus.Valid, cleaned);
+        }
+
+        // 5. PNG : retirer les métadonnées (tEXt/zTXt/iTXt/eXIf/tIME) et octets après IEND
+        if (definition.Kind == InspectionKind.Png)
+        {
+            var dimStatus = CheckImageDimensions(rawBytes, policy);
+            if (dimStatus != FileValidationStatus.Valid)
+                return new StreamValidationResult(dimStatus, Stream.Null);
+
+            var cleaned = FileSanitizer.SanitizePng(rawBytes);
+            if (cleaned is null)
+                return new StreamValidationResult(FileValidationStatus.InvalidContentStructure, Stream.Null);
+
+            return new StreamValidationResult(FileValidationStatus.Valid, cleaned);
+        }
+
+        // 6. Office (DOCX, XLSX, PPTX) : rejeter les ZIP bombs / Zip Slip, mais retirer macros & relations externes
+        if (definition.Kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx)
+        {
+            using var rawMs = new MemoryStream(rawBytes.ToArray(), writable: false);
+            var initial = ContainerInspector.ValidateArchiveContainer(
+                rawMs,
+                definition.Kind,
+                policy.MaxArchiveEntries,
+                policy.MaxArchiveUncompressedSize?.Bytes);
+
+            if (initial is not (FileValidationStatus.Valid or FileValidationStatus.DangerousContentDetected))
+                return new StreamValidationResult(initial, Stream.Null);
+
+            var cleaned = FileSanitizer.SanitizeOfficeArchive(rawMs, policy.MaxArchiveUncompressedSize?.Bytes);
+            if (cleaned is null)
+                return new StreamValidationResult(FileValidationStatus.InvalidContentStructure, Stream.Null);
+
+            var recheck = ContainerInspector.ValidateArchiveContainer(
+                cleaned,
+                definition.Kind,
+                policy.MaxArchiveEntries,
+                policy.MaxArchiveUncompressedSize?.Bytes);
+
+            cleaned.Position = 0;
+            if (recheck != FileValidationStatus.Valid)
+            {
+                cleaned.Dispose();
+                return new StreamValidationResult(recheck, Stream.Null);
+            }
+
+            return new StreamValidationResult(FileValidationStatus.Valid, cleaned);
+        }
+
+        // 7. Tous les autres formats (PDF, OpenDocument, ZIP, JSON, TXT, vidéos, audios...) : validation stricte sans modification
+        var passthroughMs = new MemoryStream(rawBytes.ToArray(), writable: false);
+        var status = InspectStreamSync(passthroughMs, rawBytes.Length, definition, policy);
+        passthroughMs.Position = 0;
+        if (status != FileValidationStatus.Valid)
+        {
+            passthroughMs.Dispose();
+            return new StreamValidationResult(status, Stream.Null);
+        }
+
+        return new StreamValidationResult(FileValidationStatus.Valid, passthroughMs);
     }
 
     private static bool TryPreValidate(
@@ -345,6 +660,12 @@ internal static class FileValidationEngine
         if (policy.MaxFileSize.HasValue && file.Length > policy.MaxFileSize.Value.Bytes)
         {
             status = FileValidationStatus.FileTooLarge;
+            return false;
+        }
+
+        if (policy.ValidateFileName && !SecurityScanner.IsValidFileName(file.FileName.AsSpan(), policy.MaxFileNameLength))
+        {
+            status = FileValidationStatus.InvalidFileName;
             return false;
         }
 
@@ -378,8 +699,12 @@ internal static class FileValidationEngine
         // Cas 1 : Formats texte / structurés (CSV, TXT, JSON, XML, SVG)
         if (definition.Signatures.Length == 0)
         {
-            int bytesToRead = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv or InspectionKind.Json
-                ? (int)fileLength // Scan complet pour bloquer les scripts/XXE/formules ou valider le JSON intégralement
+            bool needsFullText = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv or InspectionKind.Json;
+            if (needsFullText && fileLength > MaxFullInspectionBytes)
+                return FileValidationStatus.FileTooLarge;
+
+            int bytesToRead = needsFullText
+                ? (int)fileLength
                 : (int)Math.Min(fileLength, PlainTextSampleSize);
 
             byte[] rented = ArrayPool<byte>.Shared.Rent(bytesToRead);
@@ -394,25 +719,63 @@ internal static class FileValidationEngine
             }
         }
 
-        // Cas 2 : Formats binaires avec Magic Bytes
-        Span<byte> headerBuffer = stackalloc byte[HeaderBufferSize];
-        int headerRead = ReadExactAtMost(stream, headerBuffer);
-        if (!MatchesAnySignature(headerBuffer[..headerRead], definition.Signatures))
-            return FileValidationStatus.InvalidSignature;
+        // Cas 2 : Formats binaires avec Magic Bytes (fast-path stackalloc 64 octets, ou buffer plus grand pour TAR / custom)
+        int headerSize = definition.RequiredHeaderSize;
+        byte[]? headerRented = null;
+        Span<byte> headerBuffer = headerSize <= 512
+            ? stackalloc byte[headerSize]
+            : (headerRented = ArrayPool<byte>.Shared.Rent(headerSize)).AsSpan(0, headerSize);
 
-        // Cas 3 : Inspection approfondie des conteneurs Office (DOCX, XLSX, PPTX)
-        if (definition.Kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx)
+        try
         {
-            return ContainerInspector.ValidateOfficeContainer(
+            int headerRead = ReadExactAtMost(stream, headerBuffer);
+            if (!MatchesAnySignature(headerBuffer[..headerRead], definition.Signatures))
+                return FileValidationStatus.InvalidSignature;
+
+            if (definition.Kind != InspectionKind.Jpeg)
+            {
+                var dimStatus = CheckImageDimensions(headerBuffer[..headerRead], policy);
+                if (dimStatus != FileValidationStatus.Valid)
+                    return dimStatus;
+            }
+        }
+        finally
+        {
+            if (headerRented is not null)
+                ArrayPool<byte>.Shared.Return(headerRented);
+        }
+
+        // Cas 3 : Inspection approfondie des conteneurs ZIP (Office, OpenDocument, ZIP générique)
+        if (IsArchiveContainer(definition.Kind))
+        {
+            return ContainerInspector.ValidateArchiveContainer(
                 stream,
                 definition.Kind,
                 policy.MaxArchiveEntries,
                 policy.MaxArchiveUncompressedSize?.Bytes);
         }
 
-        // Cas 4 : Vérification du trailer JPEG (FF D9)
+        // Cas 4 : Vérification du trailer JPEG (FF D9) et dimensions éventuelles
         if (definition.Kind == InspectionKind.Jpeg && stream.CanSeek && fileLength >= 4)
         {
+            if (policy.MaxImageWidth.HasValue || policy.MaxImageHeight.HasValue)
+            {
+                int scanLen = (int)Math.Min(65536, fileLength);
+                stream.Position = 0;
+                byte[] scanRented = ArrayPool<byte>.Shared.Rent(scanLen);
+                try
+                {
+                    int scanRead = ReadExactAtMost(stream, scanRented.AsSpan(0, scanLen));
+                    var dimStatus = CheckImageDimensions(scanRented.AsSpan(0, scanRead), policy);
+                    if (dimStatus != FileValidationStatus.Valid)
+                        return dimStatus;
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(scanRented);
+                }
+            }
+
             int tailSize = (int)Math.Min(16, fileLength);
             stream.Position = fileLength - tailSize;
             Span<byte> tailBuffer = stackalloc byte[tailSize];
@@ -423,6 +786,9 @@ internal static class FileValidationEngine
         // Cas 5 : Vérification structurelle (%%EOF) et anti-JS pour les PDF
         if (definition.Kind == InspectionKind.Pdf)
         {
+            if (fileLength > MaxFullInspectionBytes)
+                return FileValidationStatus.FileTooLarge;
+
             if (stream.CanSeek)
                 stream.Position = 0;
 
@@ -454,7 +820,11 @@ internal static class FileValidationEngine
 
         if (definition.Signatures.Length == 0)
         {
-            int bytesToRead = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv or InspectionKind.Json
+            bool needsFullText = definition.Kind is InspectionKind.Xml or InspectionKind.Svg or InspectionKind.Csv or InspectionKind.Json;
+            if (needsFullText && fileLength > MaxFullInspectionBytes)
+                return FileValidationStatus.FileTooLarge;
+
+            int bytesToRead = needsFullText
                 ? (int)fileLength
                 : (int)Math.Min(fileLength, PlainTextSampleSize);
 
@@ -470,40 +840,103 @@ internal static class FileValidationEngine
             }
         }
 
-        byte[] headerRented = ArrayPool<byte>.Shared.Rent(HeaderBufferSize);
+        int headerSize = definition.RequiredHeaderSize > 0 ? definition.RequiredHeaderSize : DefaultHeaderBufferSize;
+        byte[] headerRented = ArrayPool<byte>.Shared.Rent(headerSize);
         try
         {
-            int headerRead = await ReadExactAtMostAsync(stream, headerRented.AsMemory(0, HeaderBufferSize), cancellationToken);
+            int headerRead = await ReadExactAtMostAsync(stream, headerRented.AsMemory(0, headerSize), cancellationToken);
             if (!MatchesAnySignature(headerRented.AsSpan(0, headerRead), definition.Signatures))
                 return FileValidationStatus.InvalidSignature;
+
+            if (definition.Kind != InspectionKind.Jpeg)
+            {
+                var dimStatus = CheckImageDimensions(headerRented.AsSpan(0, headerRead), policy);
+                if (dimStatus != FileValidationStatus.Valid)
+                    return dimStatus;
+            }
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(headerRented);
         }
 
-        if (definition.Kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx)
+        // Cas 3 : Inspection asynchrone des conteneurs ZIP (lecture async en mémoire si le flux n'est pas déjà un MemoryStream)
+        if (IsArchiveContainer(definition.Kind))
         {
-            return ContainerInspector.ValidateOfficeContainer(
-                stream,
-                definition.Kind,
-                policy.MaxArchiveEntries,
-                policy.MaxArchiveUncompressedSize?.Bytes);
+            if (stream is MemoryStream)
+            {
+                return ContainerInspector.ValidateArchiveContainer(
+                    stream,
+                    definition.Kind,
+                    policy.MaxArchiveEntries,
+                    policy.MaxArchiveUncompressedSize?.Bytes);
+            }
+
+            if (fileLength > MaxFullInspectionBytes)
+                return FileValidationStatus.FileTooLarge;
+
+            if (stream.CanSeek)
+                stream.Position = 0;
+
+            int archiveLength = (int)fileLength;
+            byte[] archiveRented = ArrayPool<byte>.Shared.Rent(archiveLength);
+            try
+            {
+                int totalRead = await ReadExactAtMostAsync(stream, archiveRented.AsMemory(0, archiveLength), cancellationToken);
+                using var ms = new MemoryStream(archiveRented, 0, totalRead, writable: false);
+                return ContainerInspector.ValidateArchiveContainer(
+                    ms,
+                    definition.Kind,
+                    policy.MaxArchiveEntries,
+                    policy.MaxArchiveUncompressedSize?.Bytes);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(archiveRented);
+            }
         }
 
-        // Cas 4 : Vérification du trailer JPEG (FF D9)
+        // Cas 4 : Vérification asynchrone du trailer JPEG (FF D9) et dimensions éventuelles
         if (definition.Kind == InspectionKind.Jpeg && stream.CanSeek && fileLength >= 4)
         {
+            if (policy.MaxImageWidth.HasValue || policy.MaxImageHeight.HasValue)
+            {
+                int scanLen = (int)Math.Min(65536, fileLength);
+                stream.Position = 0;
+                byte[] scanRented = ArrayPool<byte>.Shared.Rent(scanLen);
+                try
+                {
+                    int scanRead = await ReadExactAtMostAsync(stream, scanRented.AsMemory(0, scanLen), cancellationToken);
+                    var dimStatus = CheckImageDimensions(scanRented.AsSpan(0, scanRead), policy);
+                    if (dimStatus != FileValidationStatus.Valid)
+                        return dimStatus;
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(scanRented);
+                }
+            }
+
             int tailSize = (int)Math.Min(16, fileLength);
             stream.Position = fileLength - tailSize;
-            Span<byte> tailBuffer = stackalloc byte[tailSize];
-            int tailRead = ReadExactAtMost(stream, tailBuffer);
-            return SecurityScanner.ValidateJpegTrailer(tailBuffer[..tailRead]);
+            byte[] tailRented = ArrayPool<byte>.Shared.Rent(tailSize);
+            try
+            {
+                int tailRead = await ReadExactAtMostAsync(stream, tailRented.AsMemory(0, tailSize), cancellationToken);
+                return SecurityScanner.ValidateJpegTrailer(tailRented.AsSpan(0, tailRead));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(tailRented);
+            }
         }
 
-        // Cas 5 : Vérification structurelle (%%EOF) et anti-JS pour les PDF
+        // Cas 5 : Vérification asynchrone structurelle (%%EOF) et anti-JS pour les PDF
         if (definition.Kind == InspectionKind.Pdf)
         {
+            if (fileLength > MaxFullInspectionBytes)
+                return FileValidationStatus.FileTooLarge;
+
             if (stream.CanSeek)
                 stream.Position = 0;
 
@@ -511,13 +944,62 @@ internal static class FileValidationEngine
             byte[] pdfRented = ArrayPool<byte>.Shared.Rent(pdfLength);
             try
             {
-                int totalRead = ReadExactAtMost(stream, pdfRented.AsSpan(0, pdfLength));
+                int totalRead = await ReadExactAtMostAsync(stream, pdfRented.AsMemory(0, pdfLength), cancellationToken);
                 return SecurityScanner.ValidatePdfContent(pdfRented.AsSpan(0, totalRead));
             }
             finally
             {
                 ArrayPool<byte>.Shared.Return(pdfRented);
             }
+        }
+
+        return FileValidationStatus.Valid;
+    }
+
+    private static FileValidationStatus InvokeCustomValidatorSync(
+        CustomFileValidator? validator,
+        Stream stream,
+        string fileName)
+    {
+        if (validator is null)
+            return FileValidationStatus.Valid;
+
+        if (stream.CanSeek)
+            stream.Position = 0;
+
+        var vt = validator(stream, fileName, CancellationToken.None);
+        return vt.IsCompletedSuccessfully
+            ? vt.Result
+            : vt.AsTask().GetAwaiter().GetResult();
+    }
+
+    private static async ValueTask<FileValidationStatus> InvokeCustomValidatorAsync(
+        CustomFileValidator? validator,
+        Stream stream,
+        string fileName,
+        CancellationToken cancellationToken)
+    {
+        if (validator is null)
+            return FileValidationStatus.Valid;
+
+        if (stream.CanSeek)
+            stream.Position = 0;
+
+        return await validator(stream, fileName, cancellationToken);
+    }
+
+    private static FileValidationStatus CheckImageDimensions(ReadOnlySpan<byte> data, FileValidationPolicy policy)
+    {
+        if (!policy.MaxImageWidth.HasValue && !policy.MaxImageHeight.HasValue)
+            return FileValidationStatus.Valid;
+
+        if (!SecurityScanner.TryReadImageDimensions(data, out int width, out int height))
+            return FileValidationStatus.Valid;
+
+        if ((policy.MaxImageWidth.HasValue && width > policy.MaxImageWidth.Value)
+            || (policy.MaxImageHeight.HasValue && height > policy.MaxImageHeight.Value))
+        {
+            return FileValidationStatus.ImageDimensionsTooLarge;
         }
 
         return FileValidationStatus.Valid;

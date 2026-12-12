@@ -23,6 +23,8 @@ public static class FormFileExtensions
     private static readonly FileValidationPolicy SvgPolicy = new(ImageFormat.Svg, VideoFormat.None, DocumentFormat.None, null);
     private static readonly FileValidationPolicy IcoPolicy = new(ImageFormat.Ico, VideoFormat.None, DocumentFormat.None, null);
     private static readonly FileValidationPolicy HeicPolicy = new(ImageFormat.Heic, VideoFormat.None, DocumentFormat.None, null);
+    private static readonly FileValidationPolicy AvifPolicy = new(ImageFormat.Avif, VideoFormat.None, DocumentFormat.None, null);
+    private static readonly FileValidationPolicy TiffPolicy = new(ImageFormat.Tiff, VideoFormat.None, DocumentFormat.None, null);
 
     private static readonly FileValidationPolicy AllVideosPolicy = new(ImageFormat.None, VideoFormat.All, DocumentFormat.None, null);
     private static readonly FileValidationPolicy Mp4Policy = new(ImageFormat.None, VideoFormat.Mp4, DocumentFormat.None, null);
@@ -40,6 +42,10 @@ public static class FormFileExtensions
     private static readonly FileValidationPolicy TxtPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.Txt, null);
     private static readonly FileValidationPolicy JsonPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.Json, null);
     private static readonly FileValidationPolicy XmlPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.Xml, null);
+    private static readonly FileValidationPolicy RtfPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.Rtf, null);
+    private static readonly FileValidationPolicy OdtPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.Odt, null);
+    private static readonly FileValidationPolicy OdsPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.Ods, null);
+    private static readonly FileValidationPolicy OdpPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.Odp, null);
 
     private static readonly FileValidationPolicy AllAudiosPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: AudioFormat.All);
     private static readonly FileValidationPolicy Mp3Policy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: AudioFormat.Mp3);
@@ -47,6 +53,13 @@ public static class FormFileExtensions
     private static readonly FileValidationPolicy OggPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: AudioFormat.Ogg);
     private static readonly FileValidationPolicy FlacPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: AudioFormat.Flac);
     private static readonly FileValidationPolicy M4aPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: AudioFormat.M4a);
+    private static readonly FileValidationPolicy AacPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: AudioFormat.Aac);
+    private static readonly FileValidationPolicy OpusPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: AudioFormat.Opus);
+
+    private static readonly FileValidationPolicy AllArchivesPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedArchives: ArchiveFormat.All);
+    private static readonly FileValidationPolicy ZipPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedArchives: ArchiveFormat.Zip);
+    private static readonly FileValidationPolicy GzipPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedArchives: ArchiveFormat.Gzip);
+    private static readonly FileValidationPolicy TarPolicy = new(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedArchives: ArchiveFormat.Tar);
 
     // =========================================================================
     // 1. VALIDATION PAR RÈGLE (BUILDER / POLICIES) -> Retourne FileValidationStatus
@@ -122,6 +135,20 @@ public static class FormFileExtensions
         return FileValidationEngine.ValidateAsync(file, policy, cancellationToken);
     }
 
+    /// <summary>
+    /// Vérifie que le nom du fichier est sûr et conforme (anti-Path Traversal, caractères interdits,
+    /// longueur maximale et blocage des doubles extensions exécutables de type <c>malware.exe.png</c>).
+    /// </summary>
+    /// <param name="file">Le fichier uploadé à vérifier.</param>
+    /// <param name="maxLength">Longueur maximale autorisée pour le nom de fichier (255 caractères par défaut).</param>
+    public static bool HasValidFileName(this IFormFile? file, int maxLength = FileValidationPolicy.DefaultMaxFileNameLength)
+    {
+        if (file is null || maxLength <= 0)
+            return false;
+
+        return SecurityScanner.IsValidFileName(file.FileName.AsSpan(), maxLength);
+    }
+
     // =========================================================================
     // 2. VALIDATION DIRECTE PAR CATÉGORIE (ENUM FLAGS) -> Retourne bool
     // =========================================================================
@@ -193,6 +220,16 @@ public static class FormFileExtensions
     public static bool IsHeic(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Heic, maxSize);
     /// <summary>Vérifie de manière asynchrone que le fichier est une image HEIC valide.</summary>
     public static ValueTask<bool> IsHeicAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Heic, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est une image AVIF valide.</summary>
+    public static bool IsAvif(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Avif, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image AVIF valide.</summary>
+    public static ValueTask<bool> IsAvifAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Avif, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est une image TIFF valide.</summary>
+    public static bool IsTiff(this IFormFile? file, FileSize? maxSize = null) => file.IsImage(ImageFormat.Tiff, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une image TIFF valide.</summary>
+    public static ValueTask<bool> IsTiffAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsImageAsync(ImageFormat.Tiff, maxSize, ct);
 
     // =========================================================================
     // 4. MÉTHODES UNITAIRES DIRECTES (VIDÉOS)
@@ -267,6 +304,26 @@ public static class FormFileExtensions
     /// <summary>Vérifie de manière asynchrone que le fichier est un document XML valide et exempt d'entités externes (XXE).</summary>
     public static ValueTask<bool> IsXmlAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Xml, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un document RTF valide.</summary>
+    public static bool IsRtf(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Rtf, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un document RTF valide.</summary>
+    public static ValueTask<bool> IsRtfAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Rtf, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est un document OpenDocument Texte (.odt) valide.</summary>
+    public static bool IsOdt(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Odt, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un document OpenDocument Texte (.odt) valide.</summary>
+    public static ValueTask<bool> IsOdtAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Odt, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est un classeur OpenDocument (.ods) valide.</summary>
+    public static bool IsOds(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Ods, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un classeur OpenDocument (.ods) valide.</summary>
+    public static ValueTask<bool> IsOdsAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Ods, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est une présentation OpenDocument (.odp) valide.</summary>
+    public static bool IsOdp(this IFormFile? file, FileSize? maxSize = null) => file.IsDocument(DocumentFormat.Odp, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une présentation OpenDocument (.odp) valide.</summary>
+    public static ValueTask<bool> IsOdpAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsDocumentAsync(DocumentFormat.Odp, maxSize, ct);
+
     // =========================================================================
     // 6. VALIDATION DIRECTE AUDIO -> Retourne bool
     // =========================================================================
@@ -304,6 +361,291 @@ public static class FormFileExtensions
     /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio M4A valide.</summary>
     public static ValueTask<bool> IsM4aAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.M4a, maxSize, ct);
 
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio AAC (ADTS) valide.</summary>
+    public static bool IsAac(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Aac, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio AAC (ADTS) valide.</summary>
+    public static ValueTask<bool> IsAacAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Aac, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio Opus (Ogg Opus) valide.</summary>
+    public static bool IsOpus(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Opus, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio Opus (Ogg Opus) valide.</summary>
+    public static ValueTask<bool> IsOpusAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Opus, maxSize, ct);
+
+    // =========================================================================
+    // 7. VALIDATION DIRECTE ARCHIVES -> Retourne bool
+    // =========================================================================
+
+    /// <summary>Vérifie de manière synchrone que le fichier est une archive valide parmi les formats spécifiés.</summary>
+    public static bool IsArchive(this IFormFile? file, ArchiveFormat formats = ArchiveFormat.All, FileSize? maxSize = null)
+        => FileValidationEngine.Validate(file, ResolveArchivePolicy(formats, maxSize)) == FileValidationStatus.Valid;
+
+    /// <summary>Vérifie de manière asynchrone que le fichier est une archive valide parmi les formats spécifiés.</summary>
+    public static async ValueTask<bool> IsArchiveAsync(this IFormFile? file, ArchiveFormat formats = ArchiveFormat.All, FileSize? maxSize = null, CancellationToken cancellationToken = default)
+        => await FileValidationEngine.ValidateAsync(file, ResolveArchivePolicy(formats, maxSize), cancellationToken) == FileValidationStatus.Valid;
+
+    /// <summary>Vérifie de manière synchrone que le fichier est une archive ZIP valide et sûre (anti-ZIP bomb / anti-Zip Slip).</summary>
+    public static bool IsZip(this IFormFile? file, FileSize? maxSize = null) => file.IsArchive(ArchiveFormat.Zip, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une archive ZIP valide et sûre (anti-ZIP bomb / anti-Zip Slip).</summary>
+    public static ValueTask<bool> IsZipAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsArchiveAsync(ArchiveFormat.Zip, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est un fichier compressé GZIP valide.</summary>
+    public static bool IsGzip(this IFormFile? file, FileSize? maxSize = null) => file.IsArchive(ArchiveFormat.Gzip, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier compressé GZIP valide.</summary>
+    public static ValueTask<bool> IsGzipAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsArchiveAsync(ArchiveFormat.Gzip, maxSize, ct);
+
+    /// <summary>Vérifie de manière synchrone que le fichier est une archive TAR (POSIX/ustar) valide.</summary>
+    public static bool IsTar(this IFormFile? file, FileSize? maxSize = null) => file.IsArchive(ArchiveFormat.Tar, maxSize);
+    /// <summary>Vérifie de manière asynchrone que le fichier est une archive TAR (POSIX/ustar) valide.</summary>
+    public static ValueTask<bool> IsTarAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsArchiveAsync(ArchiveFormat.Tar, maxSize, ct);
+
+    // =========================================================================
+    // 8. NETTOYAGE ET VALIDATION (SANITIZATION) -> Retourne un flux propre
+    // =========================================================================
+
+    /// <summary>
+    /// Vérifie le fichier selon la politique par défaut, nettoie automatiquement tout contenu dangereux ou caché
+    /// (scripts dans les images SVG, macros dans Word/Excel/PowerPoint, formules dans les CSV, données cachées comme le GPS dans les photos JPEG/PNG)
+    /// et vous renvoie le fichier propre prêt à être enregistré.
+    /// </summary>
+    public static StreamValidationResult SanitizeAndValidate(this IFormFile? file)
+    {
+        if (!FilePolicyRegistry.TryGetDefaultPolicy(out var policy) || policy is null)
+            return new StreamValidationResult(FileValidationStatus.PolicyNotFound, Stream.Null);
+
+        return FileValidationEngine.ValidateAndSanitize(file, policy);
+    }
+
+    /// <summary>
+    /// Vérifie de manière asynchrone le fichier selon la politique par défaut, nettoie automatiquement tout contenu dangereux ou caché
+    /// (scripts, macros, formules, localisation GPS) et vous renvoie le fichier propre prêt à être enregistré.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateAsync(
+        this IFormFile? file,
+        CancellationToken cancellationToken = default)
+    {
+        if (!FilePolicyRegistry.TryGetDefaultPolicy(out var policy) || policy is null)
+            return ValueTask.FromResult(new StreamValidationResult(FileValidationStatus.PolicyNotFound, Stream.Null));
+
+        return FileValidationEngine.ValidateAndSanitizeAsync(file, policy, cancellationToken);
+    }
+
+    /// <summary>
+    /// Vérifie le fichier selon une politique nommée, nettoie automatiquement tout contenu dangereux ou caché
+    /// (scripts, macros, formules, données cachées dans les photos) et vous renvoie le fichier propre prêt à être enregistré.
+    /// </summary>
+    public static StreamValidationResult SanitizeAndValidate(this IFormFile? file, string policyName)
+    {
+        if (string.IsNullOrWhiteSpace(policyName) || !FilePolicyRegistry.TryGetPolicy(policyName, out var policy) || policy is null)
+            return new StreamValidationResult(FileValidationStatus.PolicyNotFound, Stream.Null);
+
+        return FileValidationEngine.ValidateAndSanitize(file, policy);
+    }
+
+    /// <summary>
+    /// Vérifie de manière asynchrone le fichier selon une politique nommée, nettoie automatiquement tout contenu dangereux ou caché
+    /// (scripts, macros, formules, données cachées dans les photos) et vous renvoie le fichier propre prêt à être enregistré.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateAsync(
+        this IFormFile? file,
+        string policyName,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(policyName) || !FilePolicyRegistry.TryGetPolicy(policyName, out var policy) || policy is null)
+            return ValueTask.FromResult(new StreamValidationResult(FileValidationStatus.PolicyNotFound, Stream.Null));
+
+        return FileValidationEngine.ValidateAndSanitizeAsync(file, policy, cancellationToken);
+    }
+
+    /// <summary>
+    /// Vérifie le fichier selon une politique autonome, nettoie automatiquement tout contenu dangereux ou caché
+    /// et vous renvoie le fichier propre prêt à être enregistré.
+    /// </summary>
+    public static StreamValidationResult SanitizeAndValidate(this IFormFile? file, FileValidationPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return FileValidationEngine.ValidateAndSanitize(file, policy);
+    }
+
+    /// <summary>
+    /// Vérifie de manière asynchrone le fichier selon une politique autonome, nettoie automatiquement tout contenu dangereux ou caché
+    /// et vous renvoie le fichier propre prêt à être enregistré.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateAsync(
+        this IFormFile? file,
+        FileValidationPolicy policy,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return FileValidationEngine.ValidateAndSanitizeAsync(file, policy, cancellationToken);
+    }
+
+    // --- One-shot synchrone avec out Stream? ---
+
+    /// <summary>
+    /// Vérifie que le fichier est une vraie image parmi les formats choisis, supprime ses éléments dangereux ou cachés
+    /// (scripts sur SVG, localisation GPS et données d'appareil photo sur JPEG/PNG) et renvoie le flux nettoyé dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsImage(this IFormFile? file, out Stream? sanitizedStream, ImageFormat formats = ImageFormat.All, FileSize? maxSize = null)
+        => TrySanitizeSync(file, ResolveImagePolicy(formats, maxSize), out sanitizedStream);
+
+    /// <summary>
+    /// Vérifie que le fichier est un vrai document parmi les formats choisis, supprime ses éléments dangereux
+    /// (macros Word/Excel/PowerPoint, formules piégées dans les CSV, failles dans les XML) et renvoie le flux nettoyé dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsDocument(this IFormFile? file, out Stream? sanitizedStream, DocumentFormat formats = DocumentFormat.All, FileSize? maxSize = null)
+        => TrySanitizeSync(file, ResolveDocumentPolicy(formats, maxSize), out sanitizedStream);
+
+    /// <summary>
+    /// Vérifie que le fichier est une vraie photo JPEG, retire automatiquement ses informations cachées
+    /// (comme la localisation GPS ou le modèle d'appareil photo) sans toucher à la qualité de l'image, et renvoie le flux propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsJpg(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsImage(out sanitizedStream, ImageFormat.Jpg, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est une vraie image PNG, retire automatiquement ses informations cachées (textes et données EXIF)
+    /// sans toucher à l'image, et renvoie le flux propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsPng(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsImage(out sanitizedStream, ImageFormat.Png, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est une vraie image SVG, supprime automatiquement tout code caché ou dangereux (scripts, liens piégés)
+    /// et renvoie le dessin SVG propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsSvg(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsImage(out sanitizedStream, ImageFormat.Svg, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est un vrai tableau CSV, neutralise automatiquement toute formule dangereuse
+    /// (pour éviter qu'Excel n'exécute une commande à l'ouverture) et renvoie le CSV propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsCsv(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Csv, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est un vrai document XML, supprime automatiquement les déclarations dangereuses pouvant lire des fichiers sur votre serveur
+    /// et renvoie le document XML propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsXml(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Xml, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est un vrai document Word (.docx), retire automatiquement les macros et liens externes suspects
+    /// et renvoie le document Word propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsDocx(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Docx, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est un vrai classeur Excel (.xlsx), retire automatiquement les macros et liens externes suspects
+    /// et renvoie le classeur Excel propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsXlsx(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Xlsx, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est une vraie présentation PowerPoint (.pptx), retire automatiquement les macros et liens externes suspects
+    /// et renvoie la présentation propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsPptx(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Pptx, maxSize);
+
+    // --- One-shot asynchrone (SanitizeAndValidate*Async) ---
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est une vraie image parmi les formats choisis,
+    /// supprime ses éléments dangereux ou cachés (scripts sur SVG, localisation GPS et données cachées sur JPEG/PNG)
+    /// et vous renvoie le résultat accompagné du fichier propre prêt à être enregistré.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateImageAsync(
+        this IFormFile? file,
+        ImageFormat formats = ImageFormat.All,
+        FileSize? maxSize = null,
+        CancellationToken ct = default)
+        => FileValidationEngine.ValidateAndSanitizeAsync(file, ResolveImagePolicy(formats, maxSize), ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est un vrai document parmi les formats choisis,
+    /// supprime ses éléments dangereux (macros Word/Excel/PowerPoint, formules piégées dans les CSV, failles dans les XML)
+    /// et vous renvoie le résultat accompagné du fichier propre prêt à être enregistré.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateDocumentAsync(
+        this IFormFile? file,
+        DocumentFormat formats = DocumentFormat.All,
+        FileSize? maxSize = null,
+        CancellationToken ct = default)
+        => FileValidationEngine.ValidateAndSanitizeAsync(file, ResolveDocumentPolicy(formats, maxSize), ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est une vraie photo JPEG, retire automatiquement ses informations cachées
+    /// (localisation GPS, modèle d'appareil photo, commentaires) sans altérer l'image, et vous renvoie le fichier propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateJpgAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateImageAsync(ImageFormat.Jpg, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est une vraie image PNG, retire automatiquement ses informations cachées
+    /// (textes et données EXIF) sans altérer l'image, et vous renvoie le fichier propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidatePngAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateImageAsync(ImageFormat.Png, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est une vraie image SVG, supprime automatiquement tout code caché ou dangereux
+    /// (scripts, événements ou liens piégés) et vous renvoie le dessin SVG propre prêt à être affiché en toute sécurité.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateSvgAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateImageAsync(ImageFormat.Svg, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est un vrai tableau CSV, neutralise automatiquement toute formule dangereuse
+    /// pouvant s'exécuter à l'ouverture dans Excel, et vous renvoie le CSV propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateCsvAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Csv, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est un vrai document XML, supprime automatiquement les déclarations dangereuses
+    /// et vous renvoie le document XML propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateXmlAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Xml, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est un vrai document Word (.docx), retire automatiquement les macros et liens externes suspects,
+    /// et vous renvoie le document Word propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateDocxAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Docx, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est un vrai classeur Excel (.xlsx), retire automatiquement les macros et liens externes suspects,
+    /// et vous renvoie le classeur Excel propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateXlsxAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Xlsx, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est une vraie présentation PowerPoint (.pptx), retire automatiquement les macros et liens externes suspects,
+    /// et vous renvoie la présentation propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidatePptxAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Pptx, maxSize, ct);
+
+    private static bool TrySanitizeSync(IFormFile? file, FileValidationPolicy policy, out Stream? sanitizedStream)
+    {
+        var result = FileValidationEngine.ValidateAndSanitize(file, policy);
+        if (result.IsValid)
+        {
+            sanitizedStream = result.Stream;
+            return true;
+        }
+
+        sanitizedStream = null;
+        return false;
+    }
+
     // =========================================================================
     // HELPERS INTERNES DE RÉSOLUTION DU CACHE
     // =========================================================================
@@ -323,6 +665,8 @@ public static class FormFileExtensions
                 ImageFormat.Svg => SvgPolicy,
                 ImageFormat.Ico => IcoPolicy,
                 ImageFormat.Heic => HeicPolicy,
+                ImageFormat.Avif => AvifPolicy,
+                ImageFormat.Tiff => TiffPolicy,
                 _ => new FileValidationPolicy(formats, VideoFormat.None, DocumentFormat.None, null)
             };
         }
@@ -364,6 +708,10 @@ public static class FormFileExtensions
                 DocumentFormat.Txt => TxtPolicy,
                 DocumentFormat.Json => JsonPolicy,
                 DocumentFormat.Xml => XmlPolicy,
+                DocumentFormat.Rtf => RtfPolicy,
+                DocumentFormat.Odt => OdtPolicy,
+                DocumentFormat.Ods => OdsPolicy,
+                DocumentFormat.Odp => OdpPolicy,
                 _ => new FileValidationPolicy(ImageFormat.None, VideoFormat.None, formats, null)
             };
         }
@@ -383,10 +731,29 @@ public static class FormFileExtensions
                 AudioFormat.Ogg => OggPolicy,
                 AudioFormat.Flac => FlacPolicy,
                 AudioFormat.M4a => M4aPolicy,
+                AudioFormat.Aac => AacPolicy,
+                AudioFormat.Opus => OpusPolicy,
                 _ => new FileValidationPolicy(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedAudios: formats)
             };
         }
 
         return new FileValidationPolicy(ImageFormat.None, VideoFormat.None, DocumentFormat.None, maxSize, allowedAudios: formats);
+    }
+
+    private static FileValidationPolicy ResolveArchivePolicy(ArchiveFormat formats, FileSize? maxSize)
+    {
+        if (maxSize is null)
+        {
+            return formats switch
+            {
+                ArchiveFormat.All => AllArchivesPolicy,
+                ArchiveFormat.Zip => ZipPolicy,
+                ArchiveFormat.Gzip => GzipPolicy,
+                ArchiveFormat.Tar => TarPolicy,
+                _ => new FileValidationPolicy(ImageFormat.None, VideoFormat.None, DocumentFormat.None, null, allowedArchives: formats)
+            };
+        }
+
+        return new FileValidationPolicy(ImageFormat.None, VideoFormat.None, DocumentFormat.None, maxSize, allowedArchives: formats);
     }
 }

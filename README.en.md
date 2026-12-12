@@ -2,61 +2,62 @@
 
 **Language / Langue:** [Français](README.md) | English
 
-**High-performance, secure, and 100% Native AOT-compatible uploaded file validation for ASP.NET Core (.NET 10+).**
+**High-performance, secure, and 100% Native AOT-compatible file validation and sanitization for ASP.NET Core Minimal APIs (.NET 10+).**
 
-`FileGuard` inspects the real binary and structural content of files sent to your API in tens of nanoseconds, without unnecessary memory allocations and with zero external dependencies.
+`FileGuard` inspects the real binary and structural content of files sent to your API in nanoseconds, without unnecessary memory allocations and with zero external dependencies.
 
 ## Table of Contents
 
 1. [Why choose FileGuard?](#why-choose-fileguard)
 2. [Installation](#installation)
-3. [Quick Start (Beginner)](#quick-start-beginner)
-4. [Advanced Usage (Expert)](#advanced-usage-expert)
-   * [Global, named, and autonomous policies](#1-global-named-and-autonomous-policies)
-   * [Automatic Minimal API protection (`.AddFileGuard()`)](#2-automatic-minimal-api-protection-addfileguard)
-   * [Multiple file uploads (`IFormFileCollection`)](#3-multiple-file-uploads-iformfilecollection)
-   * [Custom proprietary formats (`AllowCustomFormat`)](#4-custom-proprietary-formats-allowcustomformat)
-   * [Pure network streaming (non-seekable `Stream` / `CanSeek == false`)](#5-pure-network-streaming-non-seekable-stream--canseek--false)
-5. [Available Functions Reference](#available-functions-reference)
-6. [Supported Formats](#supported-formats)
-7. [Status Codes (`FileValidationStatus`)](#status-codes-filevalidationstatus)
+3. [Quick Start (One-shot)](#quick-start-one-shot)
+4. [Minimal APIs & Policies](#minimal-apis--policies)
+5. [Advanced Security & Sanitization](#advanced-security--sanitization)
+6. [Network Streaming & Custom Formats](#network-streaming--custom-formats)
+7. [API & Format Reference](#api--format-reference)
 8. [Performance & Benchmarks](#performance--benchmarks)
+
+---
 
 ## Why choose FileGuard?
 
-When a user uploads a file to your website or API, **checking only the extension (`.png`, `.pdf`) or the HTTP `Content-Type` is not enough**: an attacker can rename an executable `malware.exe` to `avatar.png` in a second.
+Checking only the extension (`.png`, `.pdf`) or HTTP `Content-Type` is not enough: `malware.exe` renamed to `avatar.png` will slip right through. **`FileGuard` inspects the real content of every file** before it reaches your server.
 
-`FileGuard` checks the real content of the file to protect you effortlessly:
-
-* **Verifies file authenticity:** ensures an image, video, audio, or document truly matches its expected format.
-* **Blocks malicious files:** detects hidden scripts (SVG, PDF), corrupted or oversized Office archives (DOCX, XLSX, PPTX), and dangerous formulas (CSV).
-* **Ultra-fast and lightweight:** validates a file in nanoseconds without putting pressure on your server's memory.
-* **Ready for .NET 10:** zero external dependencies and 100% Native AOT compatible.
+| What FileGuard does | Key benefit |
+| :--- | :--- |
+| **Verifies real file format** | 35+ formats (images, video, audio, documents, archives) + custom binary signatures. |
+| **Blocks attacks & DoS** | SVG/PDF scripts, XXE, ZIP/PDF bombs, CSV formulas, dangerous file names, and giant images (*pixel flood*). |
+| **Cleans files** *(opt-in)* | Strips SVG scripts, Office macros, CSV formulas, and hidden GPS/EXIF metadata from photos. |
+| **Built for Minimal API & Streaming** | One-line `.AddFileGuard()` filter, non-seekable streams (`CanSeek == false`), `appsettings.json`, and antivirus hook. |
+| **Max speed & Native AOT** | Runs in nanoseconds, zero allocation on the hot path, zero external dependencies (.NET 10+). |
 
 <details>
 <summary>Technical details: how FileGuard secures your files</summary>
 
-* **Magic Bytes & Masks:** Verifies real header and trailer bytes (e.g., JPEG `FF D9` end marker to block polyglot files).
-* **Anti-ZIP Bomb & OpenXML:** Inspects the inside of Word, Excel, and PowerPoint files (`.docx`, `.xlsx`, `.pptx`) without decompressing them into RAM, blocks *Path Traversal* (*Zip Slip*), and rejects decompression bombs, embedded macros (`vbaProject.bin`, ActiveX), and suspicious external relationships (`.rels`).
-* **Anti-XSS (SVG) & Anti-XXE (XML):** Scans files using CPU vector instructions (SIMD) with numeric entity normalization to block `<script>`, `<animate>`, any `on*=` event attribute, `javascript:`, or `<!DOCTYPE` / `<!ENTITY` declarations.
-* **Anti-JS (PDF) & Anti-Injection (CSV):** Detects embedded JavaScript in PDFs (`/JS`, `/OpenAction`, `/Launch`, including `#XX` hex escapes and `/FlateDecode` compressed streams), validates JSON syntax (`Utf8JsonReader`), and blocks malicious formulas in CSVs (`=`, `+`, `-`, `@`).
-* **Zero Allocation:** Uses `ReadOnlySpan<byte>`, `stackalloc`, `ArrayPool<byte>`, and `SearchValues<byte>` to avoid triggering the Garbage Collector.
-* **100% Native AOT & Trimming:** No reflection, no dynamic regular expressions, no assembly scanning. Your application compiles to a native binary with zero warnings.
-* **Zero External Dependencies:** Relies solely on native `Microsoft.AspNetCore.App` primitives.
+* **Magic Bytes & Masks:** Verifies headers and end markers (e.g., JPEG `FF D9`, including on non-seekable streams).
+* **Anti-Pixel Flood:** Reads image dimensions (PNG, JPEG, GIF, BMP, WebP) with zero heap allocations.
+* **Archives & Documents:** Inspects OpenXML/OpenDocument/ZIP without decompressing to RAM, blocks *Zip Slip*, macros, external `.rels`, and multi-stream ZIP/PDF bombs.
+* **Scripts & Text:** SIMD-accelerated anti-XSS (SVG) and anti-XXE (XML) with depth limits, PDF anti-JS (`/FlateDecode` included), JSON validation, and CSV formula protection.
+* **Sanitization (`SanitizeAndValidate*`):** Cleanly rebuilds SVG/XML, neutralizes CSV formulas, strips EXIF/GPS (JPEG/PNG), and removes Office macros.
+* **100% Native AOT:** Uses `Span<byte>`, `stackalloc`, `ArrayPool<byte>`, zero reflection (including `appsettings.json`), and zero trimming warnings.
 
 </details>
 
-## Installation
+---
 
-Add the package via the .NET CLI:
+## Installation
 
 ```bash
 dotnet add package FileGuard
 ```
 
-## Quick Start (Beginner)
+---
 
-If you want to validate a single file in an endpoint or controller, use the direct extension methods on `IFormFile`. They simply return `true` or `false` (available in both synchronous and asynchronous `*Async` versions).
+## Quick Start (One-shot)
+
+### Direct validation (`bool`)
+
+Check a single `IFormFile` directly (available in both synchronous and `*Async` versions):
 
 ```csharp
 using FileGuard.Abstractions;
@@ -64,39 +65,49 @@ using FileGuard.Extensions;
 
 app.MapPost("/upload/photo", async (IFormFile file) =>
 {
-    // Checks that the file is a real PNG and is under 2 MB
-    bool isValid = await file.IsPngAsync(maxSize: FileSize.FromMegabytes(2));
+    if (!await file.IsPngAsync(maxSize: FileSize.FromMegabytes(2)))
+        return Results.BadRequest("A valid PNG image up to 2 MB is required.");
 
-    if (!isValid)
-        return Results.BadRequest("The file must be a valid PNG image up to 2 MB.");
-
-    // Here you can safely save the file!
     return Results.Ok("Image saved.");
 })
 .DisableAntiforgery();
 ```
 
-You can also combine multiple formats of the same family in a single line:
+You can also combine multiple formats with `[Flags]`:
 
 ```csharp
-// Allows only JPG, PNG, or WebP up to 5 MB
-if (!await file.IsImageAsync(ImageFormat.Jpg | ImageFormat.Png | ImageFormat.Webp, FileSize.FromMegabytes(5)))
-{
-    return Results.BadRequest("Unsupported image format.");
-}
+bool isImageOk = await file.IsImageAsync(ImageFormat.Jpg | ImageFormat.Png | ImageFormat.Webp, FileSize.FromMegabytes(5));
+bool isAudioOk = await audioFile.IsAudioAsync(AudioFormat.Mp3 | AudioFormat.Wav);
+```
 
-// Allows only MP3 or WAV
-if (!await audioFile.IsAudioAsync(AudioFormat.Mp3 | AudioFormat.Wav))
+### One-shot cleaning (`SanitizeAndValidate*Async` / `out Stream?`)
+
+Validate and clean a file in a single call to get a safe stream ready to be saved:
+
+```csharp
+// Asynchronous: validates + cleans and returns a StreamValidationResult
+StreamValidationResult clean = await file.SanitizeAndValidateSvgAsync(maxSize: FileSize.FromMegabytes(2));
+if (!clean.IsValid)
+    return Results.BadRequest(clean.Status);
+
+await using var dest = File.Create("clean_logo.svg");
+await clean.Stream.CopyToAsync(dest);
+
+// Or synchronous with out Stream?:
+if (file.IsJpg(out Stream? photoNoGps, maxSize: FileSize.FromMegabytes(5)))
 {
-    return Results.BadRequest("Invalid audio format.");
+    await using var outFile = File.Create("photo.jpg");
+    photoNoGps!.CopyTo(outFile);
 }
 ```
 
-## Advanced Usage (Expert)
+---
 
-For production applications, centralize your security rules at startup in `Program.cs` to get detailed diagnostics via the `FileValidationStatus` enum (without throwing expensive exceptions).
+## Minimal APIs & Policies
 
-### 1. Global, named, and autonomous policies
+Centralize your rules at startup in `Program.cs` (or in `appsettings.json`) to get detailed `FileValidationStatus` diagnostics without throwing exceptions.
+
+### 1. Declare policies (Code or `appsettings.json`)
 
 ```csharp
 using FileGuard.Abstractions;
@@ -104,168 +115,149 @@ using FileGuard.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddFileGuard(options =>
-{
-    // Global default policy (used when no policy name is specified)
-    options.AddDefaultPolicy(policy => policy
-        .AllowImages(ImageFormat.Jpg | ImageFormat.Png | ImageFormat.Webp)
-        .MaxSize(FileSize.FromMegabytes(5)));
-
-    // Named policy with custom anti-ZIP bomb thresholds for large Excel workbooks
-    options.AddPolicy("AccountingImport", policy => policy
-        .AllowDocuments(DocumentFormat.Xlsx | DocumentFormat.Csv | DocumentFormat.Pdf)
-        .MaxSize(FileSize.FromMegabytes(25))
-        .WithArchiveLimits(
-            maxEntries: 15_000,
-            maxUncompressedSize: FileSize.FromMegabytes(200)));
-});
-
-var app = builder.Build();
-```
-
-In your endpoint, inspect the exact validation status:
-
-```csharp
-app.MapPost("/upload/accounting", async (IFormFile file) =>
-{
-    FileValidationStatus status = await file.ValidateWithPolicyAsync("AccountingImport");
-
-    return status switch
+builder.Services.AddFileGuard(
+    builder.Configuration.GetSection("FileGuard"), // Optional, 100% Native AOT with zero reflection
+    options =>
     {
-        FileValidationStatus.Valid => Results.Ok("Document validated."),
-        FileValidationStatus.FileTooLarge => Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
-        FileValidationStatus.ZipBomb => Results.BadRequest("Suspicious archive rejected."),
-        FileValidationStatus.FormulaInjectionDetected => Results.BadRequest("Forbidden formula in CSV."),
-        _ => Results.BadRequest($"File rejected: {status}")
-    };
-})
-.DisableAntiforgery();
+        options.AddDefaultPolicy(policy => policy
+            .AllowImages(ImageFormat.Jpg | ImageFormat.Png | ImageFormat.Webp | ImageFormat.Avif)
+            .MaxSize(FileSize.FromMegabytes(5))
+            .WithMaxImageDimensions(maxWidth: 4096, maxHeight: 4096));
+
+        options.AddPolicy("AccountingImport", policy => policy
+            .AllowDocuments(DocumentFormat.Xlsx | DocumentFormat.Csv | DocumentFormat.Pdf)
+            .MaxSize(FileSize.FromMegabytes(25))
+            .WithArchiveLimits(maxEntries: 15_000, maxUncompressedSize: FileSize.FromMegabytes(200)));
+    });
 ```
 
-You can also build an autonomous policy without global registration:
+### 2. Automatically protect an endpoint (`.AddFileGuard()`)
 
 ```csharp
-var policy = FileValidationPolicy.Create()
-    .AllowImages(ImageFormat.Webp | ImageFormat.Png)
-    .MaxSize(FileSize.FromMebibytes(2))
-    .Build();
+// Uses DefaultPolicy before entering the handler (413 if too large, 400 otherwise)
+app.MapPost("/upload/avatar", (IFormFile file) => Results.Ok(new { file.FileName, file.Length }))
+   .AddFileGuard()
+   .DisableAntiforgery();
 
-FileValidationStatus status = await file.ValidateWithPolicyAsync(policy);
-```
-
-### 2. Automatic Minimal API protection (`.AddFileGuard()`)
-
-Avoid repeating validation logic in every handler using the native endpoint filter (100% Native AOT compatible):
-
-```csharp
-// Automatically uses DefaultPolicy before entering the handler
-app.MapPost("/upload/avatar", (IFormFile file) =>
-{
-    // If execution reaches here, the file is already guaranteed valid!
-    return Results.Ok(new { file.FileName, file.Length });
-})
-.AddFileGuard()
-.DisableAntiforgery();
-
-// Or target a specific named policy (with optional file requirement):
+// Or target a named policy (requireAtLeastOneFile: false if file upload is optional)
 app.MapPost("/upload/report", (IFormFile file) => Results.Ok())
    .AddFileGuard("AccountingImport", requireAtLeastOneFile: true)
    .DisableAntiforgery();
 ```
 
-On rejection, the filter automatically returns `413 Payload Too Large` if the file exceeds `MaxSize`, or `400 Bad Request` with the JSON `BatchValidationResult` details. Pass `requireAtLeastOneFile: false` if uploading a file is optional on the route.
-
-### 3. Multiple file uploads (`IFormFileCollection`)
-
-Validate an entire batch of files with immediate stop on the first failure (*fail-fast*) and exact identification of the offending file:
+### 3. Manual validation, autonomous policy & batch uploads
 
 ```csharp
-app.MapPost("/upload/gallery", async (IFormFileCollection files) =>
-{
-    // Uses the default policy (or pass a policy name / FileValidationPolicy instance)
-    BatchValidationResult batch = await files.ValidateAllWithPolicyAsync();
+// Named policy
+FileValidationStatus status = await file.ValidateWithPolicyAsync("AccountingImport");
 
-    if (!batch.IsValid)
+// Autonomous policy without global registration
+var policy = FileValidationPolicy.Create()
+    .AllowImages(ImageFormat.Webp | ImageFormat.Png)
+    .MaxSize(FileSize.FromMebibytes(2))
+    .Build();
+
+FileValidationStatus status2 = await file.ValidateWithPolicyAsync(policy);
+
+// Batch upload (fail-fast on the first invalid file)
+BatchValidationResult batch = await files.ValidateAllWithPolicyAsync();
+if (!batch.IsValid)
+    return Results.BadRequest(new { batch.Status, batch.FailedFileIndex, batch.FailedFileName });
+```
+
+---
+
+## Advanced Security & Sanitization
+
+| Protection | Method / Option | Effect |
+| :--- | :--- | :--- |
+| **Anti-Pixel Flood** | `.WithMaxImageDimensions(w, h)` | Blocks images claiming giant pixel dimensions (PNG, JPEG, GIF, BMP, WebP) before they exhaust server RAM. |
+| **Anti-ZIP Bomb** | `.WithArchiveLimits(entries, size)` | Limits archive entries and uncompressed size (default: 5,000 entries, 100 MiB, 100:1 ratio). |
+| **File Name Check** *(opt-in)* | `.WithFileNameValidation(maxLen)`<br>`file.HasValidFileName()` | Blocks `..`, `/`, `\`, forbidden chars, and executable double extensions (`malware.exe.png`). Disabled by default. |
+| **Auto Cleaning** *(opt-in)* | `.WithSanitization()`<br>`file.SanitizeAndValidateAsync(...)` | Cleans SVG (scripts/XXE), XML (XXE), CSV (formulas), JPEG/PNG (EXIF/GPS), and Office (macros/`.rels`). Unsafe PDFs remain rejected. |
+| **Antivirus Hook** | `.WithCustomValidator(...)` | Runs an asynchronous custom check (e.g., ClamAV) on the stream positioned at byte 0. |
+
+```csharp
+var securePolicy = FileValidationPolicy.Create()
+    .AllowImages(ImageFormat.Jpg | ImageFormat.Png | ImageFormat.Svg)
+    .AllowDocuments(DocumentFormat.Csv | DocumentFormat.Docx)
+    .MaxSize(FileSize.FromMegabytes(10))
+    .WithMaxImageDimensions(4096, 4096)
+    .WithFileNameValidation(maxLength: 120)
+    .WithSanitization()
+    .WithCustomValidator(async (stream, fileName, ct) =>
     {
-        return Results.BadRequest(new
-        {
-            Error = batch.Status,
-            FileIndex = batch.FailedFileIndex,
-            FileName = batch.FailedFileName
-        });
-    }
+        bool clean = await MyAntivirusClient.ScanAsync(stream, ct);
+        return clean ? FileValidationStatus.Valid : FileValidationStatus.DangerousContentDetected;
+    })
+    .Build();
 
-    return Results.Ok($"{files.Count} files validated successfully.");
-})
-.DisableAntiforgery();
+StreamValidationResult result = await file.SanitizeAndValidateAsync(securePolicy);
 ```
 
-### 4. Custom proprietary formats (`AllowCustomFormat`)
+---
 
-Working with a specific business format (e.g., SQLite database, CAD file, internal binary format)? Declare its binary signature, byte offset, and optional bitmask:
+## Network Streaming & Custom Formats
 
-```csharp
-builder.Services.AddFileGuard(options =>
-{
-    options.AddPolicy("SqliteBackup", policy => policy
-        .AllowCustomFormat(
-            extension: "sqlite",
-            magicBytes: "SQLite format 3\0"u8.ToArray(),
-            offset: 0)
-        .MaxSize(FileSize.FromMegabytes(100)));
-});
-```
+### Pure network streaming (`CanSeek == false`)
 
-### 5. Pure network streaming (non-seekable `Stream` / `CanSeek == false`)
-
-If you read files directly from the HTTP network stream (e.g., via `MultipartReader` without buffering to disk), the stream is not seekable (`CanSeek == false`).
-
-`FileGuard` inspects the header and returns a wrapped `Stream` that automatically replays the already-read bytes followed by the rest of the network stream (for formats requiring full inspection such as Office, PDF, XML, SVG, or CSV, buffering is bounded by `MaxSize`, or `100 MiB` by default):
+On a non-seekable HTTP stream (e.g., `MultipartReader`), `FileGuard` inspects the stream and returns a wrapped `Stream` that automatically replays the already-read bytes followed by the rest of the network stream (bounded by `MaxSize` or `100 MiB` by default for full-inspection formats):
 
 ```csharp
 app.MapPost("/upload/stream", async (HttpRequest request) =>
 {
-    // request.Body is a non-seekable network stream (CanSeek == false)
     StreamValidationResult result = await request.Body.ValidateWithPolicyAsync("video.mp4");
-
     if (!result.IsValid)
         return Results.BadRequest(result.Status);
 
-    // result.Stream contains the entire file starting from byte 0
     await using var destination = File.Create("saved_video.mp4");
     await result.Stream.CopyToAsync(destination);
-
     return Results.Ok();
 });
 ```
 
-## Available Functions Reference
+### Custom proprietary formats (`AllowCustomFormat`)
 
-All validation methods are available in both **synchronous** and **asynchronous** (`*Async`) versions.
+```csharp
+options.AddPolicy("SqliteBackup", policy => policy
+    .AllowCustomFormat(
+        extension: "sqlite",
+        magicBytes: "SQLite format 3\0"u8.ToArray(),
+        offset: 0)
+    .MaxSize(FileSize.FromMegabytes(100)));
+```
 
-| Target | Main Methods | Description |
-| :--- | :--- | :--- |
-| **`IServiceCollection`** | `AddFileGuard(options => ...)` | Registers global and named policies at startup and configures the Native AOT JSON context. |
-| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile)`<br>`AddFileGuard(policyName, requireAtLeastOneFile)` | Automatically protects a Minimal API endpoint via a native endpoint filter. |
-| **`IFormFile` (Policies)** | `ValidateWithPolicy()` / `ValidateWithPolicyAsync()`<br>`ValidateWithPolicy(policyName)` / `...Async(...)`<br>`ValidateWithPolicy(policy)` / `...Async(...)` | Returns a detailed `FileValidationStatus` using the default, named, or autonomous policy. |
-| **`IFormFile` (Categories)** | `IsImage` / `IsImageAsync`<br>`IsVideo` / `IsVideoAsync`<br>`IsDocument` / `IsDocumentAsync`<br>`IsAudio` / `IsAudioAsync` | Returns `bool` for one or more `[Flags]`-combined formats and an optional max size. |
-| **`IFormFile` (Single Format)** | **Images:** `IsJpg`, `IsPng`, `IsWebp`, `IsGif`, `IsBmp`, `IsSvg`, `IsIco`, `IsHeic`<br>**Videos:** `IsMp4`, `IsMov`, `IsWebm`, `IsAvi`, `IsMkv`<br>**Documents:** `IsPdf`, `IsDocx`, `IsXlsx`, `IsPptx`, `IsCsv`, `IsTxt`, `IsJson`, `IsXml`<br>**Audio:** `IsMp3`, `IsWav`, `IsOgg`, `IsFlac`, `IsM4a`<br>*(all available as `*Async`)* | Direct check for a specific format with optional `maxSize`. |
-| **`IEnumerable<IFormFile>`** | `ValidateAllWithPolicy()` / `ValidateAllWithPolicyAsync()`<br>*(overloads for default, `policyName`, or `policy`)* | Validates an entire batch, stopping at the first failure, and returns a `BatchValidationResult`. |
-| **`Stream`** | `ValidateWithPolicy(fileName)` / `ValidateWithPolicyAsync(fileName)`<br>*(overloads for default, `policyName`, or `policy`)* | Validates a raw stream (seekable or not) and returns a `StreamValidationResult` with the replayable stream. |
-| **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Creates a fluent `FilePolicyBuilder` (`AllowImages`, `AllowVideos`, `AllowDocuments`, `AllowAudios`, `AllowCustomFormat`, `MaxSize`, `WithArchiveLimits`, `Build`). |
-| **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Represents an immutable file size rule (supports implicit conversion from `long`). |
+---
 
-## Supported Formats
+## API & Format Reference
+
+### Supported Formats
 
 | Category | `[Flags]` Enum | Supported Formats | Security Checks Applied |
 | :--- | :--- | :--- | :--- |
-| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic` | Magic bytes, RIFF/WEBP mask, JPEG `FF D9` trailer marker, anti-XSS (numeric entities, `on*=`, `<script>`, `<animate>`) & anti-XXE scan on SVG. |
-| **Documents** | `DocumentFormat` | `Pdf`, `Docx`, `Xlsx`, `Pptx`, `Csv`, `Txt`, `Json`, `Xml` | OpenXML structure, anti-ZIP bomb (default: 5,000 entries, 100 MiB, 100:1 ratio), anti-Zip Slip, anti-macros/external links, PDF `%%EOF` & anti-JS (plain, `#XX`, `/FlateDecode`), XML anti-XXE, CSV anti-formula injection, JSON syntax validation. |
-| **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a` | ID3v2 / MPEG frame headers, RIFF/WAVE mask, `ftypM4A ` atoms. |
+| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic`, `Avif`, `Tiff` | Magic bytes, RIFF/WEBP mask, JPEG `FF D9` trailer (seekable & non-seekable), max dimensions (`WithMaxImageDimensions`), SVG anti-XSS & anti-XXE. |
+| **Documents** | `DocumentFormat` | `Pdf`, `Docx`, `Xlsx`, `Pptx`, `Csv`, `Txt`, `Json`, `Xml`, `Rtf`, `Odt`, `Ods`, `Odp` | OpenXML & OpenDocument structure, anti-ZIP bomb, anti-Zip Slip, anti-macros/external links, PDF `%%EOF` & anti-JS (multi-stream capped), XML anti-XXE, CSV anti-formula, JSON syntax. |
+| **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a`, `Aac`, `Opus` | ID3v2 / MPEG, ADTS (`AAC`), `OggS` + `OpusHead` (`Opus`), RIFF/WAVE, `ftypM4A ` atoms. |
 | **Videos** | `VideoFormat` | `Mp4`, `Mov`, `Webm`, `Avi`, `Mkv` | ISO Base Media (`ftyp`) atoms, EBML, RIFF/AVI mask. |
+| **Archives** | `ArchiveFormat` | `Zip`, `Gzip`, `Tar` | Magic bytes (`PK`, `1F 8B`, `ustar`), anti-ZIP bomb and anti-Zip Slip on ZIP. |
 | **Custom** | `AllowCustomFormat` | Any binary extension | Custom binary signature, offset, and bitmask. |
 
-## Status Codes (`FileValidationStatus`)
+### Main Methods (`sync` and `*Async`)
+
+| Target | Main Methods | Description |
+| :--- | :--- | :--- |
+| **`IServiceCollection`** | `AddFileGuard(options => ...)`<br>`AddFileGuard(configurationSection, options => ...)` | Registers policies (code or `appsettings.json`, 100% Native AOT) and configures JSON. |
+| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile)`<br>`AddFileGuard(policyName, requireAtLeastOneFile)` | Automatically protects a Minimal API endpoint via a native endpoint filter. |
+| **`IFormFile` (Policies)** | `ValidateWithPolicy` / `ValidateWithPolicyAsync`<br>`HasValidFileName(maxLength)` | Returns `FileValidationStatus`, or directly checks whether the file name is safe. |
+| **`IFormFile` (Categories)** | `IsImage`, `IsVideo`, `IsDocument`, `IsAudio`, `IsArchive` *(+ `*Async`)* | Returns `bool` for one or more `[Flags]` formats and an optional max size. |
+| **`IFormFile` (Single Format)** | **Images:** `IsJpg`, `IsPng`, `IsWebp`, `IsGif`, `IsBmp`, `IsSvg`, `IsIco`, `IsHeic`, `IsAvif`, `IsTiff`<br>**Videos:** `IsMp4`, `IsMov`, `IsWebm`, `IsAvi`, `IsMkv`<br>**Documents:** `IsPdf`, `IsDocx`, `IsXlsx`, `IsPptx`, `IsCsv`, `IsTxt`, `IsJson`, `IsXml`, `IsRtf`, `IsOdt`, `IsOds`, `IsOdp`<br>**Audio:** `IsMp3`, `IsWav`, `IsOgg`, `IsFlac`, `IsM4a`, `IsAac`, `IsOpus`<br>**Archives:** `IsZip`, `IsGzip`, `IsTar`<br>*(all available as `*Async`)* | Direct check for a specific format with optional `maxSize`. |
+| **`IFormFile` (Sanitization)** | `SanitizeAndValidate` / `SanitizeAndValidateAsync`<br>`SanitizeAndValidateImageAsync`, `...DocumentAsync`, `...JpgAsync`, `...PngAsync`, `...SvgAsync`, `...CsvAsync`, `...XmlAsync`, `...DocxAsync`, `...XlsxAsync`, `...PptxAsync`<br>`Is*(out Stream?)` *(sync)* | Validates and automatically cleans the file (scripts, macros, formulas, EXIF/GPS) and returns a clean stream. |
+| **`IEnumerable<IFormFile>`** | `ValidateAllWithPolicy` / `ValidateAllWithPolicyAsync` | Validates an entire batch (*fail-fast*) and returns a `BatchValidationResult`. |
+| **`Stream`** | `ValidateWithPolicy(fileName)` / `ValidateWithPolicyAsync(fileName)` | Validates (and cleans if `WithSanitization()`) a seekable or non-seekable stream. |
+| **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Fluent builder (`Allow*`, `MaxSize`, `WithMaxImageDimensions`, `WithArchiveLimits`, `WithFileNameValidation`, `WithSanitization`, `WithCustomValidator`, `Build`). |
+| **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Immutable file size rule (supports implicit conversion from `long`). |
+
+### Status Codes (`FileValidationStatus`)
 
 | Code | Meaning |
 | :--- | :--- |
@@ -274,25 +266,29 @@ All validation methods are available in both **synchronous** and **asynchronous*
 | `FileTooLarge` | The file exceeds the maximum allowed size (`MaxSize`). |
 | `ExtensionNotAllowed` | The file extension is missing or disallowed by the policy. |
 | `InvalidSignature` | The actual bytes do not match the file extension (*spoofing* attempt). |
-| `InvalidContentStructure` | Corrupted/fake Office archive, *Path Traversal* (`..`), missing `%%EOF` (PDF) or `FF D9` (JPEG). |
-| `DangerousContentDetected` | Executable code detected (`<script>`, `onload=`, `javascript:` in SVG or `/JS`, `/OpenAction` in PDF). |
+| `InvalidContentStructure` | Corrupted/fake archive, *Path Traversal* (`..`), missing `%%EOF` (PDF) or `FF D9` (JPEG), excessive XML depth. |
+| `DangerousContentDetected` | Executable code detected (SVG script, PDF `/JS` or `/OpenAction`, Office macro). |
 | `ExternalEntityDetected` | `<!DOCTYPE` or `<!ENTITY` declaration (XXE vulnerability) detected in XML or SVG. |
-| `ZipBomb` | Archive exceeding maximum entry count, uncompressed size, or compression ratio. |
+| `ZipBomb` | Archive or PDF exceeding decompression limits (entries, size, or ratio). |
 | `FormulaInjectionDetected` | CSV cell starting with `=`, `+`, `-`, or `@` (Excel macro execution risk). |
 | `PolicyNotFound` | The requested policy does not exist or `AddDefaultPolicy` was not configured. |
 | `UnreadableStream` | The data stream is closed or unreadable. |
+| `InvalidFileName` | Dangerous file name (*Path Traversal*, forbidden chars, excessive length, executable double extension) when `WithFileNameValidation` is enabled. |
+| `ImageDimensionsTooLarge` | Image width or height in pixels exceeds the limit set by `WithMaxImageDimensions`. |
+
+---
 
 ## Performance & Benchmarks
 
-Measurements below were recorded with **BenchmarkDotNet** on **.NET 10**:
+Measurements recorded with **BenchmarkDotNet** on **.NET 10**:
 
-* **Mean:** Time taken per validation. For reference, `100 ns` equals **10 million validations per second** on a single CPU core.
-* **Allocated:** Heap memory allocated. On ASP.NET Core, calling `FormFile.OpenReadStream()` always allocates `64 B`. Any result showing **`64 B`** means **`FileGuard` itself allocates exactly `0 bytes`**.
+* **`Mean`:** `100 ns` = **10 million validations per second** on a single CPU core.
+* **`Allocated`:** `FormFile.OpenReadStream()` always allocates `64 B` on ASP.NET Core. Any result showing **`64 B`** means **`0 bytes` allocated by `FileGuard`**.
 
 | Benchmark | Mean | Allocated | Interpretation |
 | :--- | ---: | ---: | :--- |
 | `IsPng_Direct` | **61.33 ns** | **64 B** *(0 B FileGuard)* | Instant validation on the stack (`stackalloc`). |
 | `ValidatePolicy_SpoofedExeAsPng_FastReject` | **64.40 ns** | **64 B** *(0 B FileGuard)* | Immediate rejection of a disguised executable from its first bytes. |
 | `ValidatePolicy_Jpeg_WithTrailerCheck` | **93.56 ns** | **64 B** *(0 B FileGuard)* | Header check + `FF D9` trailer marker verification. |
-| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **1,040.22 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS (including all `on*=` attributes) and anti-XXE scan. |
+| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **1,040.22 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS (`on*=`) and anti-XXE scan. |
 | `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1,141.65 ns** | **6,392 B** | Full ZIP central directory inspection, anti-ZIP bomb, and anti-macro/external link check. |

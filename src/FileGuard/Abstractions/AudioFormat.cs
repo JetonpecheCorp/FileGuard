@@ -18,7 +18,11 @@ public enum AudioFormat
     Flac = 1 << 3,
     /// <summary>Format M4A (MPEG-4 Audio).</summary>
     M4a = 1 << 4,
+    /// <summary>Format AAC (Advanced Audio Coding, flux ADTS).</summary>
+    Aac = 1 << 5,
+    /// <summary>Format Opus (conteneur Ogg Opus).</summary>
+    Opus = 1 << 6,
 
     /// <summary>Tous les formats audio pris en charge.</summary>
-    All = Mp3 | Wav | Ogg | Flac | M4a
+    All = Mp3 | Wav | Ogg | Flac | M4a | Aac | Opus
 }

@@ -24,7 +24,11 @@ public enum ImageFormat
     Ico = 1 << 6,
     /// <summary>Format HEIC / HEIF (High Efficiency Image Container).</summary>
     Heic = 1 << 7,
+    /// <summary>Format AVIF (AV1 Image File Format).</summary>
+    Avif = 1 << 8,
+    /// <summary>Format TIFF (Tagged Image File Format).</summary>
+    Tiff = 1 << 9,
 
     /// <summary>Tous les formats d'image pris en charge.</summary>
-    All = Jpg | Png | Webp | Gif | Bmp | Svg | Ico | Heic
+    All = Jpg | Png | Webp | Gif | Bmp | Svg | Ico | Heic | Avif | Tiff
 }

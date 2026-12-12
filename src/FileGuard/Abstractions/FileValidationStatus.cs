@@ -28,5 +28,9 @@ public enum FileValidationStatus
     /// <summary>La politique demandée est introuvable ou aucune politique par défaut n'a été configurée.</summary>
     PolicyNotFound = 10,
     /// <summary>Le flux de données est fermé ou illisible.</summary>
-    UnreadableStream = 11
+    UnreadableStream = 11,
+    /// <summary>Le nom du fichier est invalide ou dangereux (traversée de répertoire, caractères interdits, longueur excessive ou double extension exécutable).</summary>
+    InvalidFileName = 12,
+    /// <summary>Les dimensions de l'image (largeur ou hauteur en pixels) dépassent la limite autorisée (protection contre les images géantes qui saturent la mémoire).</summary>
+    ImageDimensionsTooLarge = 13
 }

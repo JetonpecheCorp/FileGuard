@@ -30,8 +30,41 @@
     <member name="F:FileGuard.Abstractions.AudioFormat.M4a">
       <summary>M4A format (MPEG-4 Audio).</summary>
     </member>
+    <member name="F:FileGuard.Abstractions.AudioFormat.Aac">
+      <summary>AAC format (Advanced Audio Coding, ADTS stream).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.AudioFormat.Opus">
+      <summary>Opus format (Ogg Opus container).</summary>
+    </member>
     <member name="F:FileGuard.Abstractions.AudioFormat.All">
       <summary>All supported audio formats.</summary>
+    </member>
+
+    <member name="T:FileGuard.Abstractions.ArchiveFormat">
+      <summary>Supported generic archive formats for validation.</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.ArchiveFormat.None">
+      <summary>No archive format allowed.</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.ArchiveFormat.Zip">
+      <summary>ZIP archive format (.zip) with anti-ZIP bomb and anti-Zip Slip protection.</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.ArchiveFormat.Gzip">
+      <summary>GZIP compressed format (.gz, .gzip).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.ArchiveFormat.Tar">
+      <summary>POSIX/ustar TAR archive format (.tar).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.ArchiveFormat.All">
+      <summary>All supported archive formats.</summary>
+    </member>
+
+    <member name="T:FileGuard.Abstractions.CustomFileValidator">
+      <summary>Asynchronous custom validation delegate executed after FileGuard's built-in checks (e.g., ClamAV antivirus scan or custom business rule on the stream).</summary>
+      <param name="stream">The file stream positioned at byte 0.</param>
+      <param name="fileName">The name of the file being validated.</param>
+      <param name="cancellationToken">Cancellation token for the asynchronous operation.</param>
+      <returns><see cref="F:FileGuard.Abstractions.FileValidationStatus.Valid"/> if the file is accepted, otherwise the appropriate error status.</returns>
     </member>
 
     <member name="T:FileGuard.Abstractions.DocumentFormat">
@@ -63,6 +96,18 @@
     </member>
     <member name="F:FileGuard.Abstractions.DocumentFormat.Xml">
       <summary>XML format (Extensible Markup Language).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.DocumentFormat.Rtf">
+      <summary>RTF format (Rich Text Format).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.DocumentFormat.Odt">
+      <summary>OpenDocument Text format (.odt).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.DocumentFormat.Ods">
+      <summary>OpenDocument Spreadsheet format (.ods).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.DocumentFormat.Odp">
+      <summary>OpenDocument Presentation format (.odp).</summary>
     </member>
     <member name="F:FileGuard.Abstractions.DocumentFormat.All">
       <summary>All supported document formats.</summary>
@@ -97,6 +142,12 @@
     </member>
     <member name="F:FileGuard.Abstractions.ImageFormat.Heic">
       <summary>HEIC / HEIF format (High Efficiency Image Container).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.ImageFormat.Avif">
+      <summary>AVIF format (AV1 Image File Format).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.ImageFormat.Tiff">
+      <summary>TIFF format (Tagged Image File Format).</summary>
     </member>
     <member name="F:FileGuard.Abstractions.ImageFormat.All">
       <summary>All supported image formats.</summary>
@@ -165,6 +216,12 @@
     </member>
     <member name="F:FileGuard.Abstractions.FileValidationStatus.UnreadableStream">
       <summary>The data stream is closed or unreadable.</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.FileValidationStatus.InvalidFileName">
+      <summary>The file name is invalid or dangerous (path traversal, forbidden characters, excessive length, or executable double extension).</summary>
+    </member>
+    <member name="F:FileGuard.Abstractions.FileValidationStatus.ImageDimensionsTooLarge">
+      <summary>The image dimensions (width or height in pixels) exceed the allowed limit (protects against giant images that exhaust server memory).</summary>
     </member>
 
     <member name="T:FileGuard.Abstractions.BatchValidationResult">
@@ -263,6 +320,10 @@
     <member name="M:FileGuard.Policies.FileGuardOptions.AddPolicy(System.String,FileGuard.Policies.FileValidationPolicy)">
       <summary>Registers a pre-built policy instance directly under the given name.</summary>
     </member>
+    <member name="M:FileGuard.Policies.FileGuardOptions.AddPoliciesFromConfiguration(Microsoft.Extensions.Configuration.IConfigurationSection)">
+      <summary>Loads the default policy and named policies from a configuration section (e.g., <c>appsettings.json</c> -&gt; <c>FileGuard</c>), with zero reflection and 100% Native AOT compatibility.</summary>
+      <param name="section">Configuration section containing <c>DefaultPolicy</c> and/or <c>Policies</c>.</param>
+    </member>
 
     <member name="T:FileGuard.Policies.FilePolicyBuilder">
       <summary>Fluent builder for configuring a <see cref="T:FileGuard.Policies.FileValidationPolicy"/>.</summary>
@@ -279,6 +340,9 @@
     <member name="M:FileGuard.Policies.FilePolicyBuilder.AllowAudios(FileGuard.Abstractions.AudioFormat)">
       <summary>Allows one or more audio formats.</summary>
     </member>
+    <member name="M:FileGuard.Policies.FilePolicyBuilder.AllowArchives(FileGuard.Abstractions.ArchiveFormat)">
+      <summary>Allows one or more generic archive formats (ZIP, GZIP, TAR).</summary>
+    </member>
     <member name="M:FileGuard.Policies.FilePolicyBuilder.AllowCustomFormat(System.String,System.Byte[],System.Int32,System.Byte[])">
       <summary>Allows a custom or proprietary binary format by specifying its extension and magic bytes.</summary>
     </member>
@@ -286,9 +350,25 @@
       <summary>Sets the maximum allowed file size (accepts a <see cref="T:FileGuard.Abstractions.FileSize"/> or a byte count).</summary>
     </member>
     <member name="M:FileGuard.Policies.FilePolicyBuilder.WithArchiveLimits(System.Nullable{System.Int32},System.Nullable{FileGuard.Abstractions.FileSize})">
-      <summary>Customizes anti-ZIP bomb limits for Office archives (DOCX, XLSX, PPTX).</summary>
+      <summary>Customizes anti-ZIP bomb limits for archives (Office, OpenDocument, ZIP).</summary>
       <param name="maxEntries">Maximum number of entries allowed in the archive (5,000 by default).</param>
       <param name="maxUncompressedSize">Maximum total uncompressed size allowed (100 MiB by default).</param>
+    </member>
+    <member name="M:FileGuard.Policies.FilePolicyBuilder.WithFileNameValidation(System.Int32)">
+      <summary>Enables strict file name validation (anti-Path Traversal, forbidden characters, executable double extension, and maximum length) for both <c>IFormFile</c> and <c>Stream</c> (including <c>CanSeek == false</c>). Disabled by default.</summary>
+      <param name="maxLength">Maximum number of characters allowed in the file name (255 by default).</param>
+    </member>
+    <member name="M:FileGuard.Policies.FilePolicyBuilder.WithCustomValidator(FileGuard.Abstractions.CustomFileValidator)">
+      <summary>Registers an asynchronous custom validator (e.g., ClamAV antivirus scan or business rule on the stream) executed after all built-in FileGuard checks.</summary>
+      <param name="validator">The asynchronous delegate invoked when built-in validations succeed.</param>
+    </member>
+    <member name="M:FileGuard.Policies.FilePolicyBuilder.WithSanitization">
+      <summary>Enables automatic cleaning of supported files (removes hidden scripts in SVG images, dangerous declarations in XML files, neutralizes formulas in CSV spreadsheets, strips macros from Office documents, and removes hidden information like GPS location from JPEG/PNG photos). Unsafe PDFs remain blocked to avoid corrupting them.</summary>
+    </member>
+    <member name="M:FileGuard.Policies.FilePolicyBuilder.WithMaxImageDimensions(System.Int32,System.Int32)">
+      <summary>Sets the maximum allowed width and height in pixels for images (PNG, JPEG, WebP, GIF, BMP). Protects your server against "image bombs" (small files claiming tens of thousands of pixels that would exhaust memory during resizing).</summary>
+      <param name="maxWidth">Maximum allowed width in pixels.</param>
+      <param name="maxHeight">Maximum allowed height in pixels.</param>
     </member>
     <member name="M:FileGuard.Policies.FilePolicyBuilder.Build">
       <summary>Builds the immutable validation policy instance.</summary>
@@ -296,6 +376,9 @@
 
     <member name="T:FileGuard.Policies.FileValidationPolicy">
       <summary>Represents an immutable validation policy for uploaded files.</summary>
+    </member>
+    <member name="F:FileGuard.Policies.FileValidationPolicy.DefaultMaxFileNameLength">
+      <summary>Default maximum allowed length for a file name (255 characters).</summary>
     </member>
     <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedImages">
       <summary>Image formats allowed by this policy.</summary>
@@ -309,14 +392,35 @@
     <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedAudios">
       <summary>Audio formats allowed by this policy.</summary>
     </member>
+    <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedArchives">
+      <summary>Generic archive formats allowed by this policy.</summary>
+    </member>
     <member name="P:FileGuard.Policies.FileValidationPolicy.MaxFileSize">
       <summary>Maximum allowed file size, or <see langword="null"/> if unlimited.</summary>
     </member>
     <member name="P:FileGuard.Policies.FileValidationPolicy.MaxArchiveEntries">
-      <summary>Maximum number of entries allowed in an Office archive, or <see langword="null"/> for the default limit.</summary>
+      <summary>Maximum number of entries allowed in an archive (Office, OpenDocument, ZIP), or <see langword="null"/> for the default limit.</summary>
     </member>
     <member name="P:FileGuard.Policies.FileValidationPolicy.MaxArchiveUncompressedSize">
-      <summary>Maximum uncompressed size allowed for an Office archive, or <see langword="null"/> for the default limit.</summary>
+      <summary>Maximum uncompressed size allowed for an archive (Office, OpenDocument, ZIP), or <see langword="null"/> for the default limit.</summary>
+    </member>
+    <member name="P:FileGuard.Policies.FileValidationPolicy.ValidateFileName">
+      <summary>Indicates whether strict file name validation (anti-Path Traversal, forbidden characters, executable double extension) is enabled (<see langword="false"/> by default).</summary>
+    </member>
+    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxFileNameLength">
+      <summary>Maximum allowed file name length when <see cref="P:FileGuard.Policies.FileValidationPolicy.ValidateFileName"/> is enabled.</summary>
+    </member>
+    <member name="P:FileGuard.Policies.FileValidationPolicy.CustomValidator">
+      <summary>Asynchronous custom validator (e.g., antivirus scan) executed after built-in checks, or <see langword="null"/>.</summary>
+    </member>
+    <member name="P:FileGuard.Policies.FileValidationPolicy.SanitizeContent">
+      <summary>Indicates whether the file should be automatically cleaned of dangerous or hidden content (scripts, macros, formulas, GPS/EXIF photo data) when using a method that returns a stream (<see langword="false"/> by default).</summary>
+    </member>
+    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxImageWidth">
+      <summary>Maximum allowed image width in pixels, or <see langword="null"/> if unlimited.</summary>
+    </member>
+    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxImageHeight">
+      <summary>Maximum allowed image height in pixels, or <see langword="null"/> if unlimited.</summary>
     </member>
     <member name="M:FileGuard.Policies.FileValidationPolicy.Create">
       <summary>Creates a new fluent builder to configure an autonomous policy.</summary>
@@ -331,6 +435,12 @@
     </member>
     <member name="M:FileGuard.Extensions.ServiceCollectionExtensions.AddFileGuard(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{FileGuard.Policies.FileGuardOptions})">
       <summary>Configures and freezes file validation policies for the application, and registers the Native AOT-compatible JSON serialization context.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.ServiceCollectionExtensions.AddFileGuard(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfigurationSection,System.Action{FileGuard.Policies.FileGuardOptions})">
+      <summary>Loads validation policies from a configuration section (e.g., <c>appsettings.json</c>) without reflection (100% Native AOT), with optional code overrides.</summary>
+      <param name="services">The ASP.NET Core service collection.</param>
+      <param name="configurationSection">The FileGuard configuration section.</param>
+      <param name="configure">Optional action to add or override policies in code.</param>
     </member>
 
     <member name="T:FileGuard.Extensions.RouteHandlerBuilderExtensions">
@@ -413,6 +523,11 @@
     <member name="M:FileGuard.Extensions.FormFileExtensions.ValidateWithPolicyAsync(Microsoft.AspNetCore.Http.IFormFile,System.Threading.CancellationToken)">
       <summary>Asynchronously validates the file against the default policy registered via <c>AddDefaultPolicy</c>.</summary>
     </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.HasValidFileName(Microsoft.AspNetCore.Http.IFormFile,System.Int32)">
+      <summary>Checks that the file name is safe and compliant (anti-Path Traversal, forbidden characters, maximum length, and blocking executable double extensions such as <c>malware.exe.png</c>).</summary>
+      <param name="file">The uploaded file to check.</param>
+      <param name="maxLength">Maximum allowed file name length (255 characters by default).</param>
+    </member>
 
     <member name="M:FileGuard.Extensions.FormFileExtensions.IsImage(Microsoft.AspNetCore.Http.IFormFile,FileGuard.Abstractions.ImageFormat,System.Nullable{FileGuard.Abstractions.FileSize})">
       <summary>Synchronously checks that the file is a valid image matching the specified formats.</summary>
@@ -486,6 +601,18 @@
     </member>
     <member name="M:FileGuard.Extensions.FormFileExtensions.IsHeicAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
       <summary>Asynchronously checks that the file is a valid HEIC image.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsAvif(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid AVIF image.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsAvifAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid AVIF image.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsTiff(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid TIFF image.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsTiffAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid TIFF image.</summary>
     </member>
 
     <member name="M:FileGuard.Extensions.FormFileExtensions.IsMp4(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
@@ -567,6 +694,30 @@
     <member name="M:FileGuard.Extensions.FormFileExtensions.IsXmlAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
       <summary>Asynchronously checks that the file is a valid XML document free of external entities (XXE).</summary>
     </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsRtf(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid RTF document.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsRtfAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid RTF document.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOdt(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid OpenDocument Text (.odt) document.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOdtAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid OpenDocument Text (.odt) document.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOds(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid OpenDocument Spreadsheet (.ods) file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOdsAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid OpenDocument Spreadsheet (.ods) file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOdp(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid OpenDocument Presentation (.odp) file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOdpAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid OpenDocument Presentation (.odp) file.</summary>
+    </member>
 
     <member name="M:FileGuard.Extensions.FormFileExtensions.IsMp3(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
       <summary>Synchronously checks that the file is a valid MP3 audio file.</summary>
@@ -597,6 +748,124 @@
     </member>
     <member name="M:FileGuard.Extensions.FormFileExtensions.IsM4aAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
       <summary>Asynchronously checks that the file is a valid M4A audio file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsAac(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid AAC (ADTS) audio file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsAacAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid AAC (ADTS) audio file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOpus(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid Opus (Ogg Opus) audio file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsOpusAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid Opus (Ogg Opus) audio file.</summary>
+    </member>
+
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsArchive(Microsoft.AspNetCore.Http.IFormFile,FileGuard.Abstractions.ArchiveFormat,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid archive matching the specified formats.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsArchiveAsync(Microsoft.AspNetCore.Http.IFormFile,FileGuard.Abstractions.ArchiveFormat,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid archive matching the specified formats.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsZip(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid and safe ZIP archive (anti-ZIP bomb / anti-Zip Slip).</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsZipAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid and safe ZIP archive (anti-ZIP bomb / anti-Zip Slip).</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsGzip(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid GZIP compressed file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsGzipAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid GZIP compressed file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsTar(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Synchronously checks that the file is a valid POSIX/ustar TAR archive.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsTarAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a valid POSIX/ustar TAR archive.</summary>
+    </member>
+
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidate(Microsoft.AspNetCore.Http.IFormFile)">
+      <summary>Checks the file against the default policy, automatically removes dangerous or hidden content (scripts in SVG images, macros in Word/Excel/PowerPoint, formulas in CSV files, hidden photo data such as GPS location in JPEG/PNG), and returns the clean file ready to be saved.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateAsync(Microsoft.AspNetCore.Http.IFormFile,System.Threading.CancellationToken)">
+      <summary>Asynchronously checks the file against the default policy, automatically removes dangerous or hidden content (scripts, macros, formulas, GPS location), and returns the clean file ready to be saved.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidate(Microsoft.AspNetCore.Http.IFormFile,System.String)">
+      <summary>Checks the file against a named policy, automatically removes dangerous or hidden content (scripts, macros, formulas, hidden photo metadata), and returns the clean file ready to be saved.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateAsync(Microsoft.AspNetCore.Http.IFormFile,System.String,System.Threading.CancellationToken)">
+      <summary>Asynchronously checks the file against a named policy, automatically removes dangerous or hidden content (scripts, macros, formulas, hidden photo metadata), and returns the clean file ready to be saved.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidate(Microsoft.AspNetCore.Http.IFormFile,FileGuard.Policies.FileValidationPolicy)">
+      <summary>Checks the file against an autonomous policy, automatically removes dangerous or hidden content, and returns the clean file ready to be saved.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateAsync(Microsoft.AspNetCore.Http.IFormFile,FileGuard.Policies.FileValidationPolicy,System.Threading.CancellationToken)">
+      <summary>Asynchronously checks the file against an autonomous policy, automatically removes dangerous or hidden content, and returns the clean file ready to be saved.</summary>
+    </member>
+
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsImage(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,FileGuard.Abstractions.ImageFormat,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real image in one of the chosen formats, removes dangerous or hidden content (scripts in SVG, GPS location and camera details in JPEG/PNG), and outputs the clean file stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsDocument(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,FileGuard.Abstractions.DocumentFormat,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real document in one of the chosen formats, removes dangerous content (Word/Excel/PowerPoint macros, risky CSV formulas, unsafe XML declarations), and outputs the clean file stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsJpg(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real JPEG photo, automatically strips hidden information (such as GPS location or camera model) without affecting image quality, and outputs the clean stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsPng(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real PNG image, automatically strips hidden text and EXIF information without affecting the image, and outputs the clean stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsSvg(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real SVG image, automatically removes any hidden or dangerous code (scripts, trapped links), and outputs the clean SVG stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsCsv(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real CSV table, automatically neutralizes any dangerous formula (so Excel will not run a command when opening it), and outputs the clean CSV stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsXml(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real XML document, automatically removes dangerous declarations that could read files on your server, and outputs the clean XML stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsDocx(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real Word document (.docx), automatically removes macros and suspicious external links, and outputs the clean document stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsXlsx(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real Excel workbook (.xlsx), automatically removes macros and suspicious external links, and outputs the clean workbook stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.IsPptx(Microsoft.AspNetCore.Http.IFormFile,System.IO.Stream@,System.Nullable{FileGuard.Abstractions.FileSize})">
+      <summary>Checks that the file is a real PowerPoint presentation (.pptx), automatically removes macros and suspicious external links, and outputs the clean presentation stream in <paramref name="sanitizedStream"/>.</summary>
+    </member>
+
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateImageAsync(Microsoft.AspNetCore.Http.IFormFile,FileGuard.Abstractions.ImageFormat,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real image in one of the chosen formats, removes dangerous or hidden content (scripts in SVG, GPS location and hidden data in JPEG/PNG), and returns the result with the clean file ready to save.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateDocumentAsync(Microsoft.AspNetCore.Http.IFormFile,FileGuard.Abstractions.DocumentFormat,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real document in one of the chosen formats, removes dangerous content (Word/Excel/PowerPoint macros, risky CSV formulas, unsafe XML declarations), and returns the result with the clean file ready to save.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateJpgAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real JPEG photo, automatically strips hidden information (GPS location, camera model, comments) without altering the image, and returns the clean file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidatePngAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real PNG image, automatically strips hidden text and EXIF information without altering the image, and returns the clean file.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateSvgAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real SVG image, automatically removes any hidden or dangerous code (scripts, events, or trapped links), and returns the clean SVG ready to display safely.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateCsvAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real CSV table, automatically neutralizes any dangerous formula that could run when opened in Excel, and returns the clean CSV.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateXmlAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real XML document, automatically removes dangerous declarations, and returns the clean XML.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateDocxAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real Word document (.docx), automatically removes macros and suspicious external links, and returns the clean document.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateXlsxAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real Excel workbook (.xlsx), automatically removes macros and suspicious external links, and returns the clean workbook.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidatePptxAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
+      <summary>Asynchronously checks that the file is a real PowerPoint presentation (.pptx), automatically removes macros and suspicious external links, and returns the clean presentation.</summary>
     </member>
 
   </members>

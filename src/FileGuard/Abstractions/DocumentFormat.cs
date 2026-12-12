@@ -24,7 +24,15 @@ public enum DocumentFormat
     Json = 1 << 6,
     /// <summary>Format XML (Extensible Markup Language).</summary>
     Xml = 1 << 7,
+    /// <summary>Format RTF (Rich Text Format).</summary>
+    Rtf = 1 << 8,
+    /// <summary>Format OpenDocument Texte (.odt).</summary>
+    Odt = 1 << 9,
+    /// <summary>Format OpenDocument Classeur (.ods).</summary>
+    Ods = 1 << 10,
+    /// <summary>Format OpenDocument Présentation (.odp).</summary>
+    Odp = 1 << 11,
 
     /// <summary>Tous les formats de document pris en charge.</summary>
-    All = Pdf | Docx | Xlsx | Pptx | Csv | Txt | Json | Xml
+    All = Pdf | Docx | Xlsx | Pptx | Csv | Txt | Json | Xml | Rtf | Odt | Ods | Odp
 }

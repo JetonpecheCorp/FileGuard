@@ -11,6 +11,7 @@
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
 
     <!-- Métadonnées du package NuGet -->
     <PackageId>FileGuard</PackageId>
