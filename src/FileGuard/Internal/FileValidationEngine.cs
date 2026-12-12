@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using FileGuard.Abstractions;
 using FileGuard.Policies;
 using Microsoft.AspNetCore.Http;
@@ -307,17 +308,20 @@ internal static class FileValidationEngine
         if (bufferMs.Length == 0)
             return new StreamValidationResult(FileValidationStatus.EmptyFile, stream);
 
-        byte[] fullBytes = bufferMs.ToArray();
+        int fullLength = (int)bufferMs.Length;
+        byte[] fullBytes = bufferMs.TryGetBuffer(out var seg) && seg.Offset == 0 && seg.Array is not null
+            ? seg.Array
+            : bufferMs.ToArray();
         bufferMs.Position = 0;
 
         if (policy.SanitizeContent)
-            return InspectAndSanitizeSync(bufferMs, fullBytes.Length, fileName, definition, policy);
+            return InspectAndSanitizeSync(bufferMs, fullLength, fileName, definition, policy);
 
-        FileValidationStatus fullStatus = InspectStreamSync(bufferMs, fullBytes.Length, definition, policy);
+        FileValidationStatus fullStatus = InspectStreamSync(bufferMs, fullLength, definition, policy);
         if (fullStatus == FileValidationStatus.Valid)
             fullStatus = InvokeCustomValidatorSync(policy.CustomValidator, bufferMs, fileName);
 
-        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullBytes.Length, stream));
+        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullLength, stream));
     }
 
     private static async ValueTask<StreamValidationResult> ValidateNonSeekableStreamAsync(
@@ -398,17 +402,20 @@ internal static class FileValidationEngine
         if (bufferMs.Length == 0)
             return new StreamValidationResult(FileValidationStatus.EmptyFile, stream);
 
-        byte[] fullBytes = bufferMs.ToArray();
+        int fullLength = (int)bufferMs.Length;
+        byte[] fullBytes = bufferMs.TryGetBuffer(out var seg) && seg.Offset == 0 && seg.Array is not null
+            ? seg.Array
+            : bufferMs.ToArray();
         bufferMs.Position = 0;
 
         if (policy.SanitizeContent)
-            return await InspectAndSanitizeAsync(bufferMs, fullBytes.Length, fileName, definition, policy, cancellationToken);
+            return await InspectAndSanitizeAsync(bufferMs, fullLength, fileName, definition, policy, cancellationToken);
 
-        FileValidationStatus fullStatus = await InspectStreamAsync(bufferMs, fullBytes.Length, definition, policy, cancellationToken);
+        FileValidationStatus fullStatus = await InspectStreamAsync(bufferMs, fullLength, definition, policy, cancellationToken);
         if (fullStatus == FileValidationStatus.Valid)
             fullStatus = await InvokeCustomValidatorAsync(policy.CustomValidator, bufferMs, fileName, cancellationToken);
 
-        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullBytes.Length, stream));
+        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullLength, stream));
     }
 
     private static bool NeedsFullInspection(InspectionKind kind) => kind is
@@ -446,7 +453,7 @@ internal static class FileValidationEngine
         try
         {
             int read = ReadExactAtMost(stream, raw.AsSpan(0, length));
-            return ProcessSanitizationSync(raw.AsSpan(0, read), fileName, definition, policy);
+            return ProcessSanitizationSync(raw, read, fileName, definition, policy);
         }
         finally
         {
@@ -473,7 +480,7 @@ internal static class FileValidationEngine
         try
         {
             int read = await ReadExactAtMostAsync(stream, raw.AsMemory(0, length), cancellationToken);
-            var result = ProcessSanitizationCore(raw.AsSpan(0, read), definition, policy);
+            var result = ProcessSanitizationCore(raw, read, definition, policy);
             if (!result.IsValid)
                 return result;
 
@@ -496,12 +503,13 @@ internal static class FileValidationEngine
     }
 
     private static StreamValidationResult ProcessSanitizationSync(
-        ReadOnlySpan<byte> rawBytes,
+        byte[] rawArray,
+        int rawLength,
         string fileName,
         FormatDefinition definition,
         FileValidationPolicy policy)
     {
-        var result = ProcessSanitizationCore(rawBytes, definition, policy);
+        var result = ProcessSanitizationCore(rawArray, rawLength, definition, policy);
         if (!result.IsValid)
             return result;
 
@@ -519,10 +527,12 @@ internal static class FileValidationEngine
     }
 
     private static StreamValidationResult ProcessSanitizationCore(
-        ReadOnlySpan<byte> rawBytes,
+        byte[] rawArray,
+        int rawLength,
         FormatDefinition definition,
         FileValidationPolicy policy)
     {
+        ReadOnlySpan<byte> rawBytes = rawArray.AsSpan(0, rawLength);
         // 1. Vérifier les magic bytes pour tout format binaire
         if (definition.Signatures.Length > 0 && !MatchesAnySignature(rawBytes, definition.Signatures))
             return new StreamValidationResult(FileValidationStatus.InvalidSignature, Stream.Null);
@@ -600,7 +610,7 @@ internal static class FileValidationEngine
         // 6. Office (DOCX, XLSX, PPTX) : rejeter les ZIP bombs / Zip Slip, mais retirer macros & relations externes
         if (definition.Kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx)
         {
-            using var rawMs = new MemoryStream(rawBytes.ToArray(), writable: false);
+            using var rawMs = new MemoryStream(rawArray, 0, rawLength, writable: false);
             var initial = ContainerInspector.ValidateArchiveContainer(
                 rawMs,
                 definition.Kind,
@@ -988,6 +998,7 @@ internal static class FileValidationEngine
         return await validator(stream, fileName, cancellationToken);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static FileValidationStatus CheckImageDimensions(ReadOnlySpan<byte> data, FileValidationPolicy policy)
     {
         if (!policy.MaxImageWidth.HasValue && !policy.MaxImageHeight.HasValue)
@@ -1005,6 +1016,7 @@ internal static class FileValidationEngine
         return FileValidationStatus.Valid;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool MatchesAnySignature(ReadOnlySpan<byte> header, MagicSignature[] signatures)
     {
         foreach (var sig in signatures)

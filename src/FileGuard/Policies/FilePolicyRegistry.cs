@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
 
 namespace FileGuard.Policies;
 
@@ -20,11 +21,13 @@ internal static class FilePolicyRegistry
         _defaultPolicy = defaultPolicy;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetPolicy(string name, out FileValidationPolicy? policy)
     {
         return _policies.TryGetValue(name, out policy);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetDefaultPolicy(out FileValidationPolicy? policy)
     {
         policy = _defaultPolicy;

@@ -1,4 +1,6 @@
+using System.Collections.Frozen;
 using FileGuard.Abstractions;
+using FileGuard.Internal;
 
 namespace FileGuard.Policies;
 
@@ -39,6 +41,7 @@ public sealed class FileValidationPolicy
     /// <summary>Hauteur maximale autorisée en pixels pour une image, ou <see langword="null"/> si illimitée.</summary>
     public int? MaxImageHeight { get; }
     internal IReadOnlyList<CustomFormatRule> CustomRules { get; }
+    internal FrozenDictionary<string, FormatDefinition>? CompiledCustomFormats { get; }
 
     internal FileValidationPolicy(
         ImageFormat allowedImages,
@@ -72,6 +75,43 @@ public sealed class FileValidationPolicy
         MaxImageWidth = maxImageWidth;
         MaxImageHeight = maxImageHeight;
         CustomRules = customRules ?? [];
+        CompiledCustomFormats = CustomRules.Count > 0 ? CompileCustomFormats(CustomRules) : null;
+    }
+
+    private static FrozenDictionary<string, FormatDefinition> CompileCustomFormats(IReadOnlyList<CustomFormatRule> rules)
+    {
+        var grouped = new Dictionary<string, List<MagicSignature>>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if (!grouped.TryGetValue(rule.NormalizedExtension, out var list))
+            {
+                list = [];
+                grouped[rule.NormalizedExtension] = list;
+            }
+            list.Add(rule.Signature);
+        }
+
+        var compiled = new Dictionary<string, FormatDefinition>(grouped.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (ext, sigs) in grouped)
+        {
+            int maxRequired = 64;
+            for (int i = 0; i < sigs.Count; i++)
+            {
+                int needed = sigs[i].Offset + sigs[i].Pattern.Length;
+                if (needed > maxRequired)
+                    maxRequired = needed;
+            }
+
+            compiled[ext] = new FormatDefinition
+            {
+                Kind = InspectionKind.BinarySignatureOnly,
+                RequiredHeaderSize = maxRequired,
+                Signatures = [.. sigs]
+            };
+        }
+
+        return compiled.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>

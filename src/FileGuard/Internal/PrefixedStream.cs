@@ -59,12 +59,10 @@ internal sealed class PrefixedStream : Stream
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
-    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         if (buffer.IsEmpty)
-            return 0;
-
-        int totalCopied = 0;
+            return ValueTask.FromResult(0);
 
         if (_prefixOffset < _prefixLength)
         {
@@ -73,14 +71,20 @@ internal sealed class PrefixedStream : Stream
 
             _prefix.AsMemory(_prefixOffset, toCopy).CopyTo(buffer);
             _prefixOffset += toCopy;
-            totalCopied += toCopy;
 
-            if (totalCopied == buffer.Length)
-                return totalCopied;
+            if (toCopy == buffer.Length)
+                return ValueTask.FromResult(toCopy);
+
+            return ReadRemainderAsync(buffer, toCopy, cancellationToken);
         }
 
-        int innerRead = await _innerStream.ReadAsync(buffer[totalCopied..], cancellationToken);
-        return totalCopied + innerRead;
+        return _innerStream.ReadAsync(buffer, cancellationToken);
+    }
+
+    private async ValueTask<int> ReadRemainderAsync(Memory<byte> buffer, int alreadyCopied, CancellationToken cancellationToken)
+    {
+        int innerRead = await _innerStream.ReadAsync(buffer[alreadyCopied..], cancellationToken);
+        return alreadyCopied + innerRead;
     }
 
     public override void Flush() => _innerStream.Flush();

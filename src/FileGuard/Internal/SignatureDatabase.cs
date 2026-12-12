@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using FileGuard.Abstractions;
 using FileGuard.Policies;
 
@@ -29,6 +30,7 @@ internal readonly struct MagicSignature(byte[] pattern, int offset = 0, byte[]? 
     public readonly byte[]? Mask = mask;
     public readonly int Offset = offset;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Matches(ReadOnlySpan<byte> header)
     {
         if (header.Length < Offset + Pattern.Length)
@@ -363,83 +365,62 @@ internal static class SignatureDatabase
         int written = extension.ToLowerInvariant(lowerExt);
         ReadOnlySpan<char> normalized = lowerExt[..written];
 
-        // 1. Vérification des formats personnalisés définis dans la politique
-        if (policy.CustomRules.Count > 0)
+        // 1. Vérification des formats personnalisés pré-compilés (O(1), zéro allocation)
+        if (policy.CompiledCustomFormats is not null)
         {
-            List<MagicSignature>? matchingCustomSigs = null;
-            int maxRequired = 64;
-            for (int i = 0; i < policy.CustomRules.Count; i++)
-            {
-                var rule = policy.CustomRules[i];
-                if (normalized.SequenceEqual(rule.NormalizedExtension.AsSpan()))
-                {
-                    matchingCustomSigs ??= [];
-                    matchingCustomSigs.Add(rule.Signature);
-                    int needed = rule.Signature.Offset + rule.Signature.Pattern.Length;
-                    if (needed > maxRequired)
-                        maxRequired = needed;
-                }
-            }
-
-            if (matchingCustomSigs is not null)
-            {
-                return new FormatDefinition
-                {
-                    Kind = InspectionKind.BinarySignatureOnly,
-                    RequiredHeaderSize = maxRequired,
-                    Signatures = [.. matchingCustomSigs]
-                };
-            }
+            var lookup = policy.CompiledCustomFormats.GetAlternateLookup<ReadOnlySpan<char>>();
+            if (lookup.TryGetValue(normalized, out var customDef))
+                return customDef;
         }
 
         return normalized switch
         {
             // Images
-            "jpg" or "jpeg" => policy.AllowedImages.HasFlag(ImageFormat.Jpg) ? JpgDef : null,
-            "png"           => policy.AllowedImages.HasFlag(ImageFormat.Png) ? PngDef : null,
-            "webp"          => policy.AllowedImages.HasFlag(ImageFormat.Webp) ? WebpDef : null,
-            "gif"           => policy.AllowedImages.HasFlag(ImageFormat.Gif) ? GifDef : null,
-            "bmp"           => policy.AllowedImages.HasFlag(ImageFormat.Bmp) ? BmpDef : null,
-            "svg"           => policy.AllowedImages.HasFlag(ImageFormat.Svg) ? SvgDef : null,
-            "ico"           => policy.AllowedImages.HasFlag(ImageFormat.Ico) ? IcoDef : null,
-            "heic" or "heif" => policy.AllowedImages.HasFlag(ImageFormat.Heic) ? HeicDef : null,
-            "avif"          => policy.AllowedImages.HasFlag(ImageFormat.Avif) ? AvifDef : null,
-            "tif" or "tiff" => policy.AllowedImages.HasFlag(ImageFormat.Tiff) ? TiffDef : null,
+            "jpg" or "jpeg"  => (policy.AllowedImages & ImageFormat.Jpg) != 0 ? JpgDef : null,
+            "png"            => (policy.AllowedImages & ImageFormat.Png) != 0 ? PngDef : null,
+            "webp"           => (policy.AllowedImages & ImageFormat.Webp) != 0 ? WebpDef : null,
+            "gif"            => (policy.AllowedImages & ImageFormat.Gif) != 0 ? GifDef : null,
+            "bmp"            => (policy.AllowedImages & ImageFormat.Bmp) != 0 ? BmpDef : null,
+            "svg"            => (policy.AllowedImages & ImageFormat.Svg) != 0 ? SvgDef : null,
+            "ico"            => (policy.AllowedImages & ImageFormat.Ico) != 0 ? IcoDef : null,
+            "heic" or "heif" => (policy.AllowedImages & ImageFormat.Heic) != 0 ? HeicDef : null,
+            "avif"           => (policy.AllowedImages & ImageFormat.Avif) != 0 ? AvifDef : null,
+            "tif" or "tiff"  => (policy.AllowedImages & ImageFormat.Tiff) != 0 ? TiffDef : null,
 
             // Vidéos
-            "mp4"           => policy.AllowedVideos.HasFlag(VideoFormat.Mp4) ? Mp4Def : null,
-            "mov"           => policy.AllowedVideos.HasFlag(VideoFormat.Mov) ? MovDef : null,
-            "webm"          => policy.AllowedVideos.HasFlag(VideoFormat.Webm) ? WebmMkvDef : null,
-            "avi"           => policy.AllowedVideos.HasFlag(VideoFormat.Avi) ? AviDef : null,
-            "mkv"           => policy.AllowedVideos.HasFlag(VideoFormat.Mkv) ? WebmMkvDef : null,
+            "mp4"            => (policy.AllowedVideos & VideoFormat.Mp4) != 0 ? Mp4Def : null,
+            "mov"            => (policy.AllowedVideos & VideoFormat.Mov) != 0 ? MovDef : null,
+            "webm"           => (policy.AllowedVideos & VideoFormat.Webm) != 0 ? WebmMkvDef : null,
+            "avi"            => (policy.AllowedVideos & VideoFormat.Avi) != 0 ? AviDef : null,
+            "mkv"            => (policy.AllowedVideos & VideoFormat.Mkv) != 0 ? WebmMkvDef : null,
 
             // Documents
-            "pdf"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Pdf) ? PdfDef : null,
-            "csv"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Csv) ? CsvDef : null,
-            "docx"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Docx) ? DocxDef : null,
-            "xlsx"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Xlsx) ? XlsxDef : null,
-            "pptx"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Pptx) ? PptxDef : null,
-            "txt"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Txt) ? PlainTextDef : null,
-            "json"          => policy.AllowedDocuments.HasFlag(DocumentFormat.Json) ? JsonDef : null,
-            "xml"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Xml) ? XmlDef : null,
-            "rtf"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Rtf) ? RtfDef : null,
-            "odt"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Odt) ? OdtDef : null,
-            "ods"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Ods) ? OdsDef : null,
-            "odp"           => policy.AllowedDocuments.HasFlag(DocumentFormat.Odp) ? OdpDef : null,
+            "pdf"            => (policy.AllowedDocuments & DocumentFormat.Pdf) != 0 ? PdfDef : null,
+            "csv"            => (policy.AllowedDocuments & DocumentFormat.Csv) != 0 ? CsvDef : null,
+            "docx"           => (policy.AllowedDocuments & DocumentFormat.Docx) != 0 ? DocxDef : null,
+            "xlsx"           => (policy.AllowedDocuments & DocumentFormat.Xlsx) != 0 ? XlsxDef : null,
+            "pptx"           => (policy.AllowedDocuments & DocumentFormat.Pptx) != 0 ? PptxDef : null,
+            "txt"            => (policy.AllowedDocuments & DocumentFormat.Txt) != 0 ? PlainTextDef : null,
+            "json"           => (policy.AllowedDocuments & DocumentFormat.Json) != 0 ? JsonDef : null,
+            "xml"            => (policy.AllowedDocuments & DocumentFormat.Xml) != 0 ? XmlDef : null,
+            "rtf"            => (policy.AllowedDocuments & DocumentFormat.Rtf) != 0 ? RtfDef : null,
+            "odt"            => (policy.AllowedDocuments & DocumentFormat.Odt) != 0 ? OdtDef : null,
+            "ods"            => (policy.AllowedDocuments & DocumentFormat.Ods) != 0 ? OdsDef : null,
+            "odp"            => (policy.AllowedDocuments & DocumentFormat.Odp) != 0 ? OdpDef : null,
 
             // Audios
-            "mp3"           => policy.AllowedAudios.HasFlag(AudioFormat.Mp3) ? Mp3Def : null,
-            "wav"           => policy.AllowedAudios.HasFlag(AudioFormat.Wav) ? WavDef : null,
-            "ogg"           => policy.AllowedAudios.HasFlag(AudioFormat.Ogg) ? OggDef : null,
-            "flac"          => policy.AllowedAudios.HasFlag(AudioFormat.Flac) ? FlacDef : null,
-            "m4a"           => policy.AllowedAudios.HasFlag(AudioFormat.M4a) ? M4aDef : null,
-            "aac"           => policy.AllowedAudios.HasFlag(AudioFormat.Aac) ? AacDef : null,
-            "opus"          => policy.AllowedAudios.HasFlag(AudioFormat.Opus) ? OpusDef : null,
+            "mp3"            => (policy.AllowedAudios & AudioFormat.Mp3) != 0 ? Mp3Def : null,
+            "wav"            => (policy.AllowedAudios & AudioFormat.Wav) != 0 ? WavDef : null,
+            "ogg"            => (policy.AllowedAudios & AudioFormat.Ogg) != 0 ? OggDef : null,
+            "flac"           => (policy.AllowedAudios & AudioFormat.Flac) != 0 ? FlacDef : null,
+            "m4a"            => (policy.AllowedAudios & AudioFormat.M4a) != 0 ? M4aDef : null,
+            "aac"            => (policy.AllowedAudios & AudioFormat.Aac) != 0 ? AacDef : null,
+            "opus"           => (policy.AllowedAudios & AudioFormat.Opus) != 0 ? OpusDef : null,
 
             // Archives génériques
-            "zip"           => policy.AllowedArchives.HasFlag(ArchiveFormat.Zip) ? ZipDef : null,
-            "gz" or "gzip"  => policy.AllowedArchives.HasFlag(ArchiveFormat.Gzip) ? GzipDef : null,
-            "tar"           => policy.AllowedArchives.HasFlag(ArchiveFormat.Tar) ? TarDef : null,
+            "zip"            => (policy.AllowedArchives & ArchiveFormat.Zip) != 0 ? ZipDef : null,
+            "gz" or "gzip"   => (policy.AllowedArchives & ArchiveFormat.Gzip) != 0 ? GzipDef : null,
+            "tar"            => (policy.AllowedArchives & ArchiveFormat.Tar) != 0 ? TarDef : null,
 
             _ => null
         };
