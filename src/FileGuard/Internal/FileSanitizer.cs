@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Frozen;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Xml;
 
@@ -17,6 +19,12 @@ internal static class FileSanitizer
     private static readonly SearchValues<string> DangerousUriPrefixes = SearchValues.Create(
         ["javascript:", "vbscript:", "data:text/html", "data:image/svg+xml"],
         StringComparison.OrdinalIgnoreCase);
+
+    private static readonly FrozenSet<string> DangerousSvgElements = new[]
+    {
+        "script", "foreignObject", "animate", "set",
+        "animateTransform", "animateMotion", "iframe", "object", "embed"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Indique si ce type de fichier dispose d'un nettoyeur dédié.
@@ -113,6 +121,7 @@ internal static class FileSanitizer
         return output;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsFormulaTrigger(byte b) =>
         b is (byte)'=' or (byte)'+' or (byte)'-' or (byte)'@' or (byte)'\t' or (byte)'\r';
 
@@ -308,18 +317,8 @@ internal static class FileSanitizer
         return sb.ToString();
     }
 
-    private static bool IsDangerousSvgElement(string localName)
-    {
-        return localName.Equals("script", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("foreignObject", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("animate", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("set", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("animateTransform", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("animateMotion", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("iframe", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("object", StringComparison.OrdinalIgnoreCase)
-            || localName.Equals("embed", StringComparison.OrdinalIgnoreCase);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsDangerousSvgElement(string localName) => DangerousSvgElements.Contains(localName);
 
     private static bool IsDangerousSvgAttribute(string localName, string value)
     {
@@ -505,6 +504,134 @@ internal static class FileSanitizer
 
         output.Position = 0;
         return output;
+    }
+
+    /// <summary>
+    /// Supprime les blocs de métadonnées EXIF et XMP d'une image WebP sans toucher aux pixels,
+    /// et met à jour les drapeaux VP8X ainsi que la taille totale RIFF.
+    /// </summary>
+    public static MemoryStream? SanitizeWebp(ReadOnlySpan<byte> webpBytes)
+    {
+        if (webpBytes.Length < 12
+            || !webpBytes[..4].SequenceEqual("RIFF"u8)
+            || !webpBytes.Slice(8, 4).SequenceEqual("WEBP"u8))
+        {
+            return null;
+        }
+
+        var output = new MemoryStream(webpBytes.Length);
+        output.Write("RIFF\0\0\0\0WEBP"u8);
+
+        int pos = 12;
+        bool wroteAnyImageChunk = false;
+
+        while (pos + 8 <= webpBytes.Length)
+        {
+            ReadOnlySpan<byte> fourCc = webpBytes.Slice(pos, 4);
+            uint chunkSize = BinaryPrimitives.ReadUInt32LittleEndian(webpBytes.Slice(pos + 4, 4));
+            if (chunkSize > int.MaxValue - 9)
+            {
+                output.Dispose();
+                return null;
+            }
+
+            int paddedSize = (int)chunkSize + ((chunkSize & 1) == 1 ? 1 : 0);
+            if (pos + 8 + paddedSize > webpBytes.Length)
+            {
+                output.Dispose();
+                return null;
+            }
+
+            bool isMetadata = fourCc.SequenceEqual("EXIF"u8) || fourCc.SequenceEqual("XMP "u8);
+            if (!isMetadata)
+            {
+                if (fourCc.SequenceEqual("VP8X"u8) && chunkSize >= 10)
+                {
+                    // Copier le chunk VP8X en mettant à 0 les bits EXIF (0x08) et XMP (0x04) dans le premier octet des flags
+                    output.Write(webpBytes.Slice(pos, 8));
+                    output.WriteByte((byte)(webpBytes[pos + 8] & ~(0x08 | 0x04)));
+                    output.Write(webpBytes.Slice(pos + 9, paddedSize - 1));
+                }
+                else
+                {
+                    output.Write(webpBytes.Slice(pos, 8 + paddedSize));
+                }
+
+                wroteAnyImageChunk = true;
+            }
+
+            pos += 8 + paddedSize;
+        }
+
+        if (!wroteAnyImageChunk || output.Length < 12)
+        {
+            output.Dispose();
+            return null;
+        }
+
+        // Mettre à jour la taille RIFF (taille totale - 8 octets d'en-tête RIFF)
+        Span<byte> riffSize = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(riffSize, (uint)(output.Length - 8));
+        output.Position = 4;
+        output.Write(riffSize);
+        output.Position = 0;
+        return output;
+    }
+
+    /// <summary>
+    /// Nettoie un document OpenDocument (.odt, .ods, .odp) en retirant les macros et scripts embarqués
+    /// (dossiers Basic/, Scripts/, Dialogs/) tout en conservant le contenu du document intact.
+    /// </summary>
+    public static MemoryStream? SanitizeOpenDocumentArchive(Stream sourceStream, long? maxUncompressedBytes = null)
+    {
+        long effectiveMaxUncompressed = maxUncompressedBytes ?? ContainerInspector.DefaultMaxTotalUncompressedBytes;
+        long totalCopiedBytes = 0;
+        var output = new MemoryStream();
+        byte[] copyBuffer = ArrayPool<byte>.Shared.Rent(8192);
+        try
+        {
+            sourceStream.Position = 0;
+            using (var source = new ZipArchive(sourceStream, ZipArchiveMode.Read, leaveOpen: true))
+            using (var dest = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var entry in source.Entries)
+                {
+                    if (ContainerInspector.IsDangerousOpenDocumentEntry(entry.FullName))
+                        continue;
+
+                    var level = entry.FullName.Equals("mimetype", StringComparison.OrdinalIgnoreCase)
+                        ? CompressionLevel.NoCompression
+                        : CompressionLevel.Fastest;
+
+                    var newEntry = dest.CreateEntry(entry.FullName, level);
+                    using var srcEntryStream = entry.Open();
+                    using var dstEntryStream = newEntry.Open();
+                    int read;
+                    while ((read = srcEntryStream.Read(copyBuffer, 0, copyBuffer.Length)) > 0)
+                    {
+                        totalCopiedBytes += read;
+                        if (totalCopiedBytes > effectiveMaxUncompressed)
+                        {
+                            output.Dispose();
+                            return null;
+                        }
+                        dstEntryStream.Write(copyBuffer, 0, read);
+                    }
+                }
+            }
+
+            output.Position = 0;
+            return output;
+        }
+        catch
+        {
+            output.Dispose();
+            return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(copyBuffer);
+        }
     }
 
     /// <summary>

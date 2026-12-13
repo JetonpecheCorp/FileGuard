@@ -11,76 +11,144 @@ namespace FileGuard.Extensions;
 public static class FormFileCollectionExtensions
 {
     /// <summary>
-    /// Valide tous les fichiers du lot selon la politique par défaut enregistrée via <c>AddDefaultPolicy</c>, avec arrêt immédiat au premier échec.
+    /// Valide tous les fichiers du lot selon la politique par défaut enregistrée via <c>AddDefaultPolicy</c>.
+    /// Utilise le mode configuré sur la politique (arrêt au premier échec par défaut), ou le <paramref name="mode"/> précisé.
     /// </summary>
-    public static BatchValidationResult ValidateAllWithPolicy(this IEnumerable<IFormFile>? files)
+    public static BatchValidationResult ValidateAllWithPolicy(
+        this IEnumerable<IFormFile>? files,
+        BatchValidationMode? mode = null)
     {
         if (!FilePolicyRegistry.TryGetDefaultPolicy(out var policy) || policy is null)
             return new BatchValidationResult(FileValidationStatus.PolicyNotFound);
 
-        return ValidateAllWithPolicy(files, policy);
+        return ValidateAllWithPolicy(files, policy, mode);
     }
 
     /// <summary>
-    /// Valide de manière asynchrone tous les fichiers du lot selon la politique par défaut enregistrée via <c>AddDefaultPolicy</c>, avec arrêt immédiat au premier échec.
+    /// Valide de manière asynchrone tous les fichiers du lot selon la politique par défaut enregistrée via <c>AddDefaultPolicy</c>.
+    /// Utilise le mode configuré sur la politique (arrêt au premier échec par défaut), ou le <paramref name="mode"/> précisé.
     /// </summary>
     public static ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
         this IEnumerable<IFormFile>? files,
+        BatchValidationMode? mode = null,
         CancellationToken cancellationToken = default)
     {
         if (!FilePolicyRegistry.TryGetDefaultPolicy(out var policy) || policy is null)
             return ValueTask.FromResult(new BatchValidationResult(FileValidationStatus.PolicyNotFound));
 
-        return ValidateAllWithPolicyAsync(files, policy, cancellationToken);
+        return ValidateAllWithPolicyAsync(files, policy, mode, cancellationToken);
     }
 
     /// <summary>
-    /// Valide tous les fichiers du lot selon une politique nommée enregistrée via <c>AddFileGuard</c>, avec arrêt immédiat au premier échec.
+    /// Valide de manière asynchrone tous les fichiers du lot selon la politique par défaut.
+    /// </summary>
+    public static ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
+        this IEnumerable<IFormFile>? files,
+        CancellationToken cancellationToken)
+        => files.ValidateAllWithPolicyAsync((BatchValidationMode?)null, cancellationToken);
+
+    /// <summary>
+    /// Valide tous les fichiers du lot selon une politique nommée enregistrée via <c>AddFileGuard</c>.
     /// </summary>
     public static BatchValidationResult ValidateAllWithPolicy(
         this IEnumerable<IFormFile>? files,
-        string policyName)
+        string policyName,
+        BatchValidationMode? mode = null)
     {
         if (string.IsNullOrWhiteSpace(policyName) || !FilePolicyRegistry.TryGetPolicy(policyName, out var policy) || policy is null)
             return new BatchValidationResult(FileValidationStatus.PolicyNotFound);
 
-        return ValidateAllWithPolicy(files, policy);
+        return ValidateAllWithPolicy(files, policy, mode);
     }
 
     /// <summary>
-    /// Valide de manière asynchrone tous les fichiers du lot selon une politique nommée enregistrée via <c>AddFileGuard</c>, avec arrêt immédiat au premier échec.
+    /// Valide de manière asynchrone tous les fichiers du lot selon une politique nommée enregistrée via <c>AddFileGuard</c>.
     /// </summary>
     public static ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
         this IEnumerable<IFormFile>? files,
         string policyName,
+        BatchValidationMode? mode = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(policyName) || !FilePolicyRegistry.TryGetPolicy(policyName, out var policy) || policy is null)
             return ValueTask.FromResult(new BatchValidationResult(FileValidationStatus.PolicyNotFound));
 
-        return ValidateAllWithPolicyAsync(files, policy, cancellationToken);
+        return ValidateAllWithPolicyAsync(files, policy, mode, cancellationToken);
     }
 
     /// <summary>
-    /// Valide tous les fichiers du lot selon une instance autonome de <see cref="FileValidationPolicy"/>, avec arrêt immédiat au premier échec.
+    /// Valide de manière asynchrone tous les fichiers du lot selon une politique nommée.
+    /// </summary>
+    public static ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
+        this IEnumerable<IFormFile>? files,
+        string policyName,
+        CancellationToken cancellationToken)
+        => files.ValidateAllWithPolicyAsync(policyName, null, cancellationToken);
+
+    /// <summary>
+    /// Valide tous les fichiers du lot selon une instance autonome de <see cref="FileValidationPolicy"/>.
     /// </summary>
     public static BatchValidationResult ValidateAllWithPolicy(
         this IEnumerable<IFormFile>? files,
-        FileValidationPolicy policy)
+        FileValidationPolicy policy,
+        BatchValidationMode? mode = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
 
         if (files is null)
             return new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null);
+
+        var effectiveMode = mode ?? policy.BatchMode;
+        List<FileValidationFailure>? failures = null;
+
+        if (files is IReadOnlyList<IFormFile> list)
+        {
+            if (list.Count == 0)
+                return new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null);
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                var file = list[i];
+                var status = FileValidationEngine.Validate(file, policy);
+                if (status != FileValidationStatus.Valid)
+                {
+                    if (effectiveMode == BatchValidationMode.StopOnFirstFailure)
+                        return new BatchValidationResult(status, i, file?.FileName);
+
+                    failures ??= [];
+                    failures.Add(new FileValidationFailure(i, file?.FileName, status));
+                }
+            }
+
+            if (failures is { Count: > 0 })
+            {
+                var first = failures[0];
+                return new BatchValidationResult(first.Status, first.FileIndex, first.FileName, failures);
+            }
+
+            return new BatchValidationResult(FileValidationStatus.Valid);
+        }
 
         int index = 0;
         foreach (var file in files)
         {
             var status = FileValidationEngine.Validate(file, policy);
             if (status != FileValidationStatus.Valid)
-                return new BatchValidationResult(status, index, file?.FileName);
+            {
+                if (effectiveMode == BatchValidationMode.StopOnFirstFailure)
+                    return new BatchValidationResult(status, index, file?.FileName);
+
+                failures ??= [];
+                failures.Add(new FileValidationFailure(index, file?.FileName, status));
+            }
 
             index++;
+        }
+
+        if (failures is { Count: > 0 })
+        {
+            var first = failures[0];
+            return new BatchValidationResult(first.Status, first.FileIndex, first.FileName, failures);
         }
 
         return index == 0
@@ -89,11 +157,12 @@ public static class FormFileCollectionExtensions
     }
 
     /// <summary>
-    /// Valide de manière asynchrone tous les fichiers du lot selon une instance autonome de <see cref="FileValidationPolicy"/>, avec arrêt immédiat au premier échec.
+    /// Valide de manière asynchrone tous les fichiers du lot selon une instance autonome de <see cref="FileValidationPolicy"/>.
     /// </summary>
     public static async ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
         this IEnumerable<IFormFile>? files,
         FileValidationPolicy policy,
+        BatchValidationMode? mode = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(policy);
@@ -101,18 +170,70 @@ public static class FormFileCollectionExtensions
         if (files is null)
             return new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null);
 
+        var effectiveMode = mode ?? policy.BatchMode;
+        List<FileValidationFailure>? failures = null;
+
+        if (files is IReadOnlyList<IFormFile> list)
+        {
+            if (list.Count == 0)
+                return new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null);
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                var file = list[i];
+                var status = await FileValidationEngine.ValidateAsync(file, policy, cancellationToken);
+                if (status != FileValidationStatus.Valid)
+                {
+                    if (effectiveMode == BatchValidationMode.StopOnFirstFailure)
+                        return new BatchValidationResult(status, i, file?.FileName);
+
+                    failures ??= [];
+                    failures.Add(new FileValidationFailure(i, file?.FileName, status));
+                }
+            }
+
+            if (failures is { Count: > 0 })
+            {
+                var first = failures[0];
+                return new BatchValidationResult(first.Status, first.FileIndex, first.FileName, failures);
+            }
+
+            return new BatchValidationResult(FileValidationStatus.Valid);
+        }
+
         int index = 0;
         foreach (var file in files)
         {
             var status = await FileValidationEngine.ValidateAsync(file, policy, cancellationToken);
             if (status != FileValidationStatus.Valid)
-                return new BatchValidationResult(status, index, file?.FileName);
+            {
+                if (effectiveMode == BatchValidationMode.StopOnFirstFailure)
+                    return new BatchValidationResult(status, index, file?.FileName);
+
+                failures ??= [];
+                failures.Add(new FileValidationFailure(index, file?.FileName, status));
+            }
 
             index++;
+        }
+
+        if (failures is { Count: > 0 })
+        {
+            var first = failures[0];
+            return new BatchValidationResult(first.Status, first.FileIndex, first.FileName, failures);
         }
 
         return index == 0
             ? new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null)
             : new BatchValidationResult(FileValidationStatus.Valid);
     }
+
+    /// <summary>
+    /// Valide de manière asynchrone tous les fichiers du lot selon une instance autonome.
+    /// </summary>
+    public static ValueTask<BatchValidationResult> ValidateAllWithPolicyAsync(
+        this IEnumerable<IFormFile>? files,
+        FileValidationPolicy policy,
+        CancellationToken cancellationToken)
+        => files.ValidateAllWithPolicyAsync(policy, null, cancellationToken);
 }

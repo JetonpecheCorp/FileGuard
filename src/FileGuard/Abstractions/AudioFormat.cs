@@ -1,26 +1,26 @@
 namespace FileGuard.Abstractions;
 
 /// <summary>
-/// Formats audio pris en charge pour la validation.
+/// Formats audio autorisés pour la vérification.
 /// </summary>
 [Flags]
 public enum AudioFormat
 {
     /// <summary>Aucun format audio autorisé.</summary>
     None = 0,
-    /// <summary>Format MP3 (MPEG Audio Layer III).</summary>
+    /// <summary>Fichier audio MP3 (.mp3).</summary>
     Mp3 = 1 << 0,
-    /// <summary>Format WAV (Waveform Audio File Format).</summary>
+    /// <summary>Fichier audio WAV (.wav).</summary>
     Wav = 1 << 1,
-    /// <summary>Format OGG Vorbis / Opus.</summary>
+    /// <summary>Fichier audio OGG (.ogg).</summary>
     Ogg = 1 << 2,
-    /// <summary>Format FLAC (Free Lossless Audio Codec).</summary>
+    /// <summary>Fichier audio FLAC sans perte (.flac).</summary>
     Flac = 1 << 3,
-    /// <summary>Format M4A (MPEG-4 Audio).</summary>
+    /// <summary>Fichier audio M4A (.m4a).</summary>
     M4a = 1 << 4,
-    /// <summary>Format AAC (Advanced Audio Coding, flux ADTS).</summary>
+    /// <summary>Fichier audio AAC (.aac).</summary>
     Aac = 1 << 5,
-    /// <summary>Format Opus (conteneur Ogg Opus).</summary>
+    /// <summary>Fichier audio Opus (.opus).</summary>
     Opus = 1 << 6,
 
     /// <summary>Tous les formats audio pris en charge.</summary>

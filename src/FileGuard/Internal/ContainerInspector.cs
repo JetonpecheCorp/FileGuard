@@ -111,6 +111,9 @@ internal static class ContainerInspector
                 }
                 else if (isOpenDocument)
                 {
+                    if (IsDangerousOpenDocumentEntry(entry.FullName))
+                        return FileValidationStatus.DangerousContentDetected;
+
                     if (entry.FullName.Equals("mimetype", StringComparison.OrdinalIgnoreCase))
                     {
                         hasOdfMimeType = MatchesOdfMimeType(entry, expectedOdfMime);
@@ -190,6 +193,13 @@ internal static class ContainerInspector
             || fullName.EndsWith("vbaData.xml", StringComparison.OrdinalIgnoreCase)
             || (fullName.Contains("activeX/", StringComparison.OrdinalIgnoreCase)
                 && fullName.EndsWith(".bin", StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static bool IsDangerousOpenDocumentEntry(string fullName)
+    {
+        return fullName.StartsWith("Basic/", StringComparison.OrdinalIgnoreCase)
+            || fullName.StartsWith("Scripts/", StringComparison.OrdinalIgnoreCase)
+            || fullName.StartsWith("Dialogs/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool HasDangerousExternalRelationship(ZipArchiveEntry entry)

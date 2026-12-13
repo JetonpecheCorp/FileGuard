@@ -7,5 +7,7 @@ namespace FileGuard.Internal;
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(BatchValidationResult))]
+[JsonSerializable(typeof(FileValidationFailure))]
+[JsonSerializable(typeof(IReadOnlyList<FileValidationFailure>))]
 [JsonSerializable(typeof(FileValidationStatus))]
 internal partial class FileGuardJsonContext : JsonSerializerContext;

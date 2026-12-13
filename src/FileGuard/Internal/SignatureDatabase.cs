@@ -21,7 +21,8 @@ internal enum InspectionKind
     OpenDocumentOds = 12,
     OpenDocumentOdp = 13,
     ArchiveZip = 14,
-    Png = 15
+    Png = 15,
+    Webp = 16
 }
 
 internal readonly struct MagicSignature(byte[] pattern, int offset = 0, byte[]? mask = null)
@@ -76,7 +77,7 @@ internal static class SignatureDatabase
 
     private static readonly FormatDefinition WebpDef = new()
     {
-        Kind = InspectionKind.BinarySignatureOnly,
+        Kind = InspectionKind.Webp,
         Signatures =
         [
             new MagicSignature(

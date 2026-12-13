@@ -9,8 +9,7 @@ namespace FileGuard.Policies;
 /// </summary>
 public sealed class FileValidationPolicy
 {
-    /// <summary>Longueur maximale par défaut autorisée pour un nom de fichier (255 caractères).</summary>
-    public const int DefaultMaxFileNameLength = 255;
+    internal const int DefaultMaxFileNameLength = 255;
 
     /// <summary>Formats d'image autorisés par cette politique.</summary>
     public ImageFormat AllowedImages { get; }
@@ -32,14 +31,17 @@ public sealed class FileValidationPolicy
     public bool ValidateFileName { get; }
     /// <summary>Longueur maximale autorisée pour le nom de fichier lorsque <see cref="ValidateFileName"/> est activé.</summary>
     public int MaxFileNameLength { get; }
-    /// <summary>Validateur asynchrone personnalisé (ex. scan antivirus) exécuté après les contrôles intégrés, ou <see langword="null"/>.</summary>
-    public CustomFileValidator? CustomValidator { get; }
+    internal CustomFileValidator? CustomValidator { get; }
     /// <summary>Indique si le fichier doit être nettoyé automatiquement des éléments dangereux ou cachés (scripts, macros, formules, données EXIF) lorsque la méthode utilisée renvoie un flux (<see langword="false"/> par défaut).</summary>
     public bool SanitizeContent { get; }
     /// <summary>Largeur maximale autorisée en pixels pour une image, ou <see langword="null"/> si illimitée.</summary>
     public int? MaxImageWidth { get; }
     /// <summary>Hauteur maximale autorisée en pixels pour une image, ou <see langword="null"/> si illimitée.</summary>
     public int? MaxImageHeight { get; }
+    /// <summary>Indique si l'empreinte unique SHA-256 du fichier doit être calculée automatiquement lors de la validation (<see langword="false"/> par défaut).</summary>
+    public bool ComputeSha256 { get; }
+    /// <summary>Mode utilisé par défaut lors de l'envoi de plusieurs fichiers en même temps (<see cref="BatchValidationMode.StopOnFirstFailure"/> par défaut).</summary>
+    public BatchValidationMode BatchMode { get; }
     internal IReadOnlyList<CustomFormatRule> CustomRules { get; }
     internal FrozenDictionary<string, FormatDefinition>? CompiledCustomFormats { get; }
 
@@ -58,7 +60,9 @@ public sealed class FileValidationPolicy
         CustomFileValidator? customValidator = null,
         bool sanitizeContent = false,
         int? maxImageWidth = null,
-        int? maxImageHeight = null)
+        int? maxImageHeight = null,
+        bool computeSha256 = false,
+        BatchValidationMode batchMode = BatchValidationMode.StopOnFirstFailure)
     {
         AllowedImages = allowedImages;
         AllowedVideos = allowedVideos;
@@ -74,6 +78,8 @@ public sealed class FileValidationPolicy
         SanitizeContent = sanitizeContent;
         MaxImageWidth = maxImageWidth;
         MaxImageHeight = maxImageHeight;
+        ComputeSha256 = computeSha256;
+        BatchMode = batchMode;
         CustomRules = customRules ?? [];
         CompiledCustomFormats = CustomRules.Count > 0 ? CompileCustomFormats(CustomRules) : null;
     }

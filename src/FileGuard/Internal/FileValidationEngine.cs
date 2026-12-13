@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using FileGuard.Abstractions;
 using FileGuard.Policies;
 using Microsoft.AspNetCore.Http;
@@ -122,7 +123,11 @@ internal static class FileValidationEngine
                     status = InvokeCustomValidatorSync(policy.CustomValidator, stream, fileName);
 
                 stream.Position = 0;
-                return new StreamValidationResult(status, stream);
+                string? hash = status == FileValidationStatus.Valid && policy.ComputeSha256
+                    ? ComputeSha256HexSync(stream)
+                    : null;
+                stream.Position = 0;
+                return new StreamValidationResult(status, stream, hash);
             }
             catch
             {
@@ -172,7 +177,11 @@ internal static class FileValidationEngine
                     status = await InvokeCustomValidatorAsync(policy.CustomValidator, stream, fileName, cancellationToken);
 
                 stream.Position = 0;
-                return new StreamValidationResult(status, stream);
+                string? hash = status == FileValidationStatus.Valid && policy.ComputeSha256
+                    ? await ComputeSha256HexAsync(stream, cancellationToken)
+                    : null;
+                stream.Position = 0;
+                return new StreamValidationResult(status, stream, hash);
             }
             catch
             {
@@ -244,6 +253,7 @@ internal static class FileValidationEngine
 
         bool needsFullBuffer = NeedsFullInspection(definition.Kind)
             || policy.CustomValidator is not null
+            || policy.ComputeSha256
             || (policy.SanitizeContent && IsSanitizableKind(definition.Kind));
 
         int maxAllowedBytes = policy.MaxFileSize.HasValue
@@ -321,7 +331,11 @@ internal static class FileValidationEngine
         if (fullStatus == FileValidationStatus.Valid)
             fullStatus = InvokeCustomValidatorSync(policy.CustomValidator, bufferMs, fileName);
 
-        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullLength, stream));
+        string? hash = fullStatus == FileValidationStatus.Valid && policy.ComputeSha256
+            ? ComputeSha256Hex(fullBytes.AsSpan(0, fullLength))
+            : null;
+
+        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullLength, stream), hash);
     }
 
     private static async ValueTask<StreamValidationResult> ValidateNonSeekableStreamAsync(
@@ -340,6 +354,7 @@ internal static class FileValidationEngine
 
         bool needsFullBuffer = NeedsFullInspection(definition.Kind)
             || policy.CustomValidator is not null
+            || policy.ComputeSha256
             || (policy.SanitizeContent && IsSanitizableKind(definition.Kind));
 
         int maxAllowedBytes = policy.MaxFileSize.HasValue
@@ -415,7 +430,11 @@ internal static class FileValidationEngine
         if (fullStatus == FileValidationStatus.Valid)
             fullStatus = await InvokeCustomValidatorAsync(policy.CustomValidator, bufferMs, fileName, cancellationToken);
 
-        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullLength, stream));
+        string? hash = fullStatus == FileValidationStatus.Valid && policy.ComputeSha256
+            ? ComputeSha256Hex(fullBytes.AsSpan(0, fullLength))
+            : null;
+
+        return new StreamValidationResult(fullStatus, new PrefixedStream(fullBytes, fullLength, stream), hash);
     }
 
     private static bool NeedsFullInspection(InspectionKind kind) => kind is
@@ -432,8 +451,9 @@ internal static class FileValidationEngine
 
     private static bool IsSanitizableKind(InspectionKind kind) => kind is
         InspectionKind.Csv or InspectionKind.Svg or InspectionKind.Xml
-        or InspectionKind.Jpeg or InspectionKind.Png
-        or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx;
+        or InspectionKind.Jpeg or InspectionKind.Png or InspectionKind.Webp
+        or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx
+        or InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp;
 
     private static StreamValidationResult InspectAndSanitizeSync(
         Stream stream,
@@ -494,6 +514,14 @@ internal static class FileValidationEngine
                 return new StreamValidationResult(customStatus, Stream.Null);
             }
 
+            if (policy.ComputeSha256)
+            {
+                string hash = await ComputeSha256HexAsync(result.Stream, cancellationToken);
+                if (result.Stream.CanSeek)
+                    result.Stream.Position = 0;
+                return result with { Sha256Hash = hash };
+            }
+
             return result;
         }
         finally
@@ -521,6 +549,14 @@ internal static class FileValidationEngine
         {
             result.Stream.Dispose();
             return new StreamValidationResult(customStatus, Stream.Null);
+        }
+
+        if (policy.ComputeSha256)
+        {
+            string hash = ComputeSha256HexSync(result.Stream);
+            if (result.Stream.CanSeek)
+                result.Stream.Position = 0;
+            return result with { Sha256Hash = hash };
         }
 
         return result;
@@ -607,8 +643,23 @@ internal static class FileValidationEngine
             return new StreamValidationResult(FileValidationStatus.Valid, cleaned);
         }
 
-        // 6. Office (DOCX, XLSX, PPTX) : rejeter les ZIP bombs / Zip Slip, mais retirer macros & relations externes
-        if (definition.Kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx)
+        // 5b. WebP : retirer les métadonnées EXIF / XMP sans toucher aux pixels
+        if (definition.Kind == InspectionKind.Webp)
+        {
+            var dimStatus = CheckImageDimensions(rawBytes, policy);
+            if (dimStatus != FileValidationStatus.Valid)
+                return new StreamValidationResult(dimStatus, Stream.Null);
+
+            var cleaned = FileSanitizer.SanitizeWebp(rawBytes);
+            if (cleaned is null)
+                return new StreamValidationResult(FileValidationStatus.InvalidContentStructure, Stream.Null);
+
+            return new StreamValidationResult(FileValidationStatus.Valid, cleaned);
+        }
+
+        // 6. Office (DOCX, XLSX, PPTX) & OpenDocument (ODT, ODS, ODP) : rejeter ZIP bombs / Zip Slip, retirer macros
+        if (definition.Kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx
+            or InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp)
         {
             using var rawMs = new MemoryStream(rawArray, 0, rawLength, writable: false);
             var initial = ContainerInspector.ValidateArchiveContainer(
@@ -620,7 +671,10 @@ internal static class FileValidationEngine
             if (initial is not (FileValidationStatus.Valid or FileValidationStatus.DangerousContentDetected))
                 return new StreamValidationResult(initial, Stream.Null);
 
-            var cleaned = FileSanitizer.SanitizeOfficeArchive(rawMs, policy.MaxArchiveUncompressedSize?.Bytes);
+            bool isOdf = definition.Kind is InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp;
+            var cleaned = isOdf
+                ? FileSanitizer.SanitizeOpenDocumentArchive(rawMs, policy.MaxArchiveUncompressedSize?.Bytes)
+                : FileSanitizer.SanitizeOfficeArchive(rawMs, policy.MaxArchiveUncompressedSize?.Bytes);
             if (cleaned is null)
                 return new StreamValidationResult(FileValidationStatus.InvalidContentStructure, Stream.Null);
 
@@ -996,6 +1050,32 @@ internal static class FileValidationEngine
             stream.Position = 0;
 
         return await validator(stream, fileName, cancellationToken);
+    }
+
+    private static string ComputeSha256Hex(ReadOnlySpan<byte> bytes)
+    {
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(bytes, hash);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static string ComputeSha256HexSync(Stream stream)
+    {
+        if (stream is MemoryStream ms && ms.TryGetBuffer(out var seg) && seg.Array is not null)
+            return ComputeSha256Hex(seg.Array.AsSpan(seg.Offset, seg.Count));
+
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(stream, hash);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static async ValueTask<string> ComputeSha256HexAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        if (stream is MemoryStream ms && ms.TryGetBuffer(out var seg) && seg.Array is not null)
+            return ComputeSha256Hex(seg.Array.AsSpan(seg.Offset, seg.Count));
+
+        byte[] hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexStringLower(hash);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

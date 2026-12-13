@@ -136,12 +136,12 @@ public static class FormFileExtensions
     }
 
     /// <summary>
-    /// Vérifie que le nom du fichier est sûr et conforme (anti-Path Traversal, caractères interdits,
-    /// longueur maximale et blocage des doubles extensions exécutables de type <c>malware.exe.png</c>).
+    /// Vérifie que le nom du fichier est sûr (pas de chemin de dossier, pas de caractères interdits,
+    /// pas de double extension trompeuse comme <c>malware.exe.png</c> et longueur raisonnable).
     /// </summary>
-    /// <param name="file">Le fichier uploadé à vérifier.</param>
-    /// <param name="maxLength">Longueur maximale autorisée pour le nom de fichier (255 caractères par défaut).</param>
-    public static bool HasValidFileName(this IFormFile? file, int maxLength = FileValidationPolicy.DefaultMaxFileNameLength)
+    /// <param name="file">Le fichier envoyé à vérifier.</param>
+    /// <param name="maxLength">Nombre maximal de caractères autorisés (255 par défaut).</param>
+    public static bool HasValidFileName(this IFormFile? file, int maxLength = 255)
     {
         if (file is null || maxLength <= 0)
             return false;
@@ -361,41 +361,41 @@ public static class FormFileExtensions
     /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio M4A valide.</summary>
     public static ValueTask<bool> IsM4aAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.M4a, maxSize, ct);
 
-    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio AAC (ADTS) valide.</summary>
+    /// <summary>Vérifie de manière synchrone que le fichier est un vrai fichier audio AAC (.aac).</summary>
     public static bool IsAac(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Aac, maxSize);
-    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio AAC (ADTS) valide.</summary>
+    /// <summary>Vérifie de manière asynchrone que le fichier est un vrai fichier audio AAC (.aac).</summary>
     public static ValueTask<bool> IsAacAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Aac, maxSize, ct);
 
-    /// <summary>Vérifie de manière synchrone que le fichier est un fichier audio Opus (Ogg Opus) valide.</summary>
+    /// <summary>Vérifie de manière synchrone que le fichier est un vrai fichier audio Opus (.opus).</summary>
     public static bool IsOpus(this IFormFile? file, FileSize? maxSize = null) => file.IsAudio(AudioFormat.Opus, maxSize);
-    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier audio Opus (Ogg Opus) valide.</summary>
+    /// <summary>Vérifie de manière asynchrone que le fichier est un vrai fichier audio Opus (.opus).</summary>
     public static ValueTask<bool> IsOpusAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsAudioAsync(AudioFormat.Opus, maxSize, ct);
 
     // =========================================================================
     // 7. VALIDATION DIRECTE ARCHIVES -> Retourne bool
     // =========================================================================
 
-    /// <summary>Vérifie de manière synchrone que le fichier est une archive valide parmi les formats spécifiés.</summary>
+    /// <summary>Vérifie de manière synchrone que le fichier est une vraie archive parmi les formats choisis.</summary>
     public static bool IsArchive(this IFormFile? file, ArchiveFormat formats = ArchiveFormat.All, FileSize? maxSize = null)
         => FileValidationEngine.Validate(file, ResolveArchivePolicy(formats, maxSize)) == FileValidationStatus.Valid;
 
-    /// <summary>Vérifie de manière asynchrone que le fichier est une archive valide parmi les formats spécifiés.</summary>
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vraie archive parmi les formats choisis.</summary>
     public static async ValueTask<bool> IsArchiveAsync(this IFormFile? file, ArchiveFormat formats = ArchiveFormat.All, FileSize? maxSize = null, CancellationToken cancellationToken = default)
         => await FileValidationEngine.ValidateAsync(file, ResolveArchivePolicy(formats, maxSize), cancellationToken) == FileValidationStatus.Valid;
 
-    /// <summary>Vérifie de manière synchrone que le fichier est une archive ZIP valide et sûre (anti-ZIP bomb / anti-Zip Slip).</summary>
+    /// <summary>Vérifie de manière synchrone que le fichier est une vraie archive ZIP sûre (non piégée et non surdimensionnée).</summary>
     public static bool IsZip(this IFormFile? file, FileSize? maxSize = null) => file.IsArchive(ArchiveFormat.Zip, maxSize);
-    /// <summary>Vérifie de manière asynchrone que le fichier est une archive ZIP valide et sûre (anti-ZIP bomb / anti-Zip Slip).</summary>
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vraie archive ZIP sûre (non piégée et non surdimensionnée).</summary>
     public static ValueTask<bool> IsZipAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsArchiveAsync(ArchiveFormat.Zip, maxSize, ct);
 
-    /// <summary>Vérifie de manière synchrone que le fichier est un fichier compressé GZIP valide.</summary>
+    /// <summary>Vérifie de manière synchrone que le fichier est un vrai fichier compressé GZIP (.gz).</summary>
     public static bool IsGzip(this IFormFile? file, FileSize? maxSize = null) => file.IsArchive(ArchiveFormat.Gzip, maxSize);
-    /// <summary>Vérifie de manière asynchrone que le fichier est un fichier compressé GZIP valide.</summary>
+    /// <summary>Vérifie de manière asynchrone que le fichier est un vrai fichier compressé GZIP (.gz).</summary>
     public static ValueTask<bool> IsGzipAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsArchiveAsync(ArchiveFormat.Gzip, maxSize, ct);
 
-    /// <summary>Vérifie de manière synchrone que le fichier est une archive TAR (POSIX/ustar) valide.</summary>
+    /// <summary>Vérifie de manière synchrone que le fichier est une vraie archive TAR (.tar).</summary>
     public static bool IsTar(this IFormFile? file, FileSize? maxSize = null) => file.IsArchive(ArchiveFormat.Tar, maxSize);
-    /// <summary>Vérifie de manière asynchrone que le fichier est une archive TAR (POSIX/ustar) valide.</summary>
+    /// <summary>Vérifie de manière asynchrone que le fichier est une vraie archive TAR (.tar).</summary>
     public static ValueTask<bool> IsTarAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default) => file.IsArchiveAsync(ArchiveFormat.Tar, maxSize, ct);
 
     // =========================================================================
@@ -510,6 +510,13 @@ public static class FormFileExtensions
         => file.IsImage(out sanitizedStream, ImageFormat.Png, maxSize);
 
     /// <summary>
+    /// Vérifie que le fichier est une vraie image WebP, retire automatiquement ses informations cachées (EXIF et XMP)
+    /// sans toucher à la qualité de l'image, et renvoie le flux propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsWebp(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsImage(out sanitizedStream, ImageFormat.Webp, maxSize);
+
+    /// <summary>
     /// Vérifie que le fichier est une vraie image SVG, supprime automatiquement tout code caché ou dangereux (scripts, liens piégés)
     /// et renvoie le dessin SVG propre dans <paramref name="sanitizedStream"/>.
     /// </summary>
@@ -550,6 +557,27 @@ public static class FormFileExtensions
     /// </summary>
     public static bool IsPptx(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
         => file.IsDocument(out sanitizedStream, DocumentFormat.Pptx, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est un vrai document OpenDocument Texte (.odt), retire automatiquement les macros et scripts embarqués
+    /// et renvoie le document propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsOdt(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Odt, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est un vrai classeur OpenDocument (.ods), retire automatiquement les macros et scripts embarqués
+    /// et renvoie le classeur propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsOds(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Ods, maxSize);
+
+    /// <summary>
+    /// Vérifie que le fichier est une vraie présentation OpenDocument (.odp), retire automatiquement les macros et scripts embarqués
+    /// et renvoie la présentation propre dans <paramref name="sanitizedStream"/>.
+    /// </summary>
+    public static bool IsOdp(this IFormFile? file, out Stream? sanitizedStream, FileSize? maxSize = null)
+        => file.IsDocument(out sanitizedStream, DocumentFormat.Odp, maxSize);
 
     // --- One-shot asynchrone (SanitizeAndValidate*Async) ---
 
@@ -592,6 +620,13 @@ public static class FormFileExtensions
         => file.SanitizeAndValidateImageAsync(ImageFormat.Png, maxSize, ct);
 
     /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est une vraie image WebP, retire automatiquement ses informations cachées
+    /// (EXIF et XMP) sans altérer l'image, et vous renvoie le fichier propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateWebpAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateImageAsync(ImageFormat.Webp, maxSize, ct);
+
+    /// <summary>
     /// Vérifie de manière asynchrone que le fichier est une vraie image SVG, supprime automatiquement tout code caché ou dangereux
     /// (scripts, événements ou liens piégés) et vous renvoie le dessin SVG propre prêt à être affiché en toute sécurité.
     /// </summary>
@@ -632,6 +667,27 @@ public static class FormFileExtensions
     /// </summary>
     public static ValueTask<StreamValidationResult> SanitizeAndValidatePptxAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
         => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Pptx, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est un vrai document OpenDocument Texte (.odt), retire automatiquement les macros et scripts embarqués,
+    /// et vous renvoie le document propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateOdtAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Odt, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est un vrai classeur OpenDocument (.ods), retire automatiquement les macros et scripts embarqués,
+    /// et vous renvoie le classeur propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateOdsAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Ods, maxSize, ct);
+
+    /// <summary>
+    /// Vérifie de manière asynchrone que le fichier est une vraie présentation OpenDocument (.odp), retire automatiquement les macros et scripts embarqués,
+    /// et vous renvoie la présentation propre.
+    /// </summary>
+    public static ValueTask<StreamValidationResult> SanitizeAndValidateOdpAsync(this IFormFile? file, FileSize? maxSize = null, CancellationToken ct = default)
+        => file.SanitizeAndValidateDocumentAsync(DocumentFormat.Odp, maxSize, ct);
 
     private static bool TrySanitizeSync(IFormFile? file, FileValidationPolicy policy, out Stream? sanitizedStream)
     {

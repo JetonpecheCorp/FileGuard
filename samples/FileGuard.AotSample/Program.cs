@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Http.HttpResults;
+using FileGuard.Abstractions;
+using FileGuard.Extensions;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 
@@ -8,41 +9,66 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonSerializerContext.Default);
 });
 
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddFileGuard(options =>
+{
+    options.AddDefaultPolicy(policy => policy
+        .AllowImages(ImageFormat.Jpg | ImageFormat.Png | ImageFormat.Webp | ImageFormat.Svg | ImageFormat.Avif)
+        .MaxSize(FileSize.FromMegabytes(5))
+        .WithMaxImageDimensions(4096, 4096)
+        .WithSanitization()
+        .WithSha256Hash());
+
+    options.AddPolicy("Documents", policy => policy
+        .AllowDocuments(DocumentFormat.Pdf | DocumentFormat.Docx | DocumentFormat.Xlsx | DocumentFormat.Csv | DocumentFormat.Odt)
+        .MaxSize(FileSize.FromMegabytes(20))
+        .WithFileNameValidation(maxLength: 120));
+});
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+// 1. Upload protégé + nettoyé automatiquement via .AddFileGuard() (DefaultPolicy)
+app.MapPost("/upload/avatar", (HttpContext httpContext, IFormFile file) =>
 {
-    app.MapOpenApi();
-}
+    Stream? cleanStream = httpContext.GetSanitizedFile();
+    string? sha256 = httpContext.GetFileSha256();
+    return Results.Ok(new UploadResponse(file.FileName, cleanStream?.Length ?? file.Length, sha256));
+})
+.AddFileGuard()
+.DisableAntiforgery();
 
-Todo[] sampleTodos =
-[
-    new(1, "Walk the dog"),
-    new(2, "Do the dishes", DateOnly.FromDateTime(DateTime.Now)),
-    new(3, "Do the laundry", DateOnly.FromDateTime(DateTime.Now.AddDays(1))),
-    new(4, "Clean the bathroom"),
-    new(5, "Clean the car", DateOnly.FromDateTime(DateTime.Now.AddDays(2)))
-];
+// 2. Upload de document avec politique nommée
+app.MapPost("/upload/document", (IFormFile file) =>
+    Results.Ok(new UploadResponse(file.FileName, file.Length, null)))
+.AddFileGuard("Documents")
+.DisableAntiforgery();
 
-var todosApi = app.MapGroup("/todos");
-todosApi.MapGet("/", () => sampleTodos)
-        .WithName("GetTodos");
+// 3. Nettoyage one-shot sur un SVG
+app.MapPost("/upload/svg", async (IFormFile file) =>
+{
+    StreamValidationResult result = await file.SanitizeAndValidateSvgAsync(FileSize.FromMegabytes(2));
+    if (!result.IsValid)
+        return Results.BadRequest(new ErrorResponse(result.Status.ToString()));
 
-todosApi.MapGet("/{id}", Results<Ok<Todo>, NotFound> (int id) =>
-    sampleTodos.FirstOrDefault(a => a.Id == id) is { } todo
-        ? TypedResults.Ok(todo)
-        : TypedResults.NotFound())
-    .WithName("GetTodoById");
+    await using var clean = result.Stream;
+    return Results.Ok(new UploadResponse(file.FileName, clean.Length, result.Sha256Hash));
+})
+.DisableAntiforgery();
+
+// 4. Streaming réseau pur (CanSeek == false)
+app.MapPost("/upload/stream/png", async (HttpRequest request) =>
+{
+    StreamValidationResult result = await request.Body.IsPngAsync(FileSize.FromMegabytes(5));
+    if (!result.IsValid)
+        return Results.BadRequest(new ErrorResponse(result.Status.ToString()));
+
+    return Results.Ok(new UploadResponse("stream.png", 0, result.Sha256Hash));
+});
 
 app.Run();
 
-public record Todo(int Id, string? Title, DateOnly? DueBy = null, bool IsComplete = false);
+public sealed record UploadResponse(string FileName, long Length, string? Sha256);
+public sealed record ErrorResponse(string Status);
 
-[JsonSerializable(typeof(Todo[]))]
-internal partial class AppJsonSerializerContext : JsonSerializerContext
-{
-
-}
+[JsonSerializable(typeof(UploadResponse))]
+[JsonSerializable(typeof(ErrorResponse))]
+internal partial class AppJsonSerializerContext : JsonSerializerContext;

@@ -7,6 +7,8 @@ namespace FileGuard.Policies;
 /// </summary>
 public sealed class FilePolicyBuilder
 {
+    internal FilePolicyBuilder() { }
+
     private ImageFormat _allowedImages = ImageFormat.None;
     private VideoFormat _allowedVideos = VideoFormat.None;
     private DocumentFormat _allowedDocuments = DocumentFormat.None;
@@ -21,6 +23,8 @@ public sealed class FilePolicyBuilder
     private bool _sanitizeContent;
     private int? _maxImageWidth;
     private int? _maxImageHeight;
+    private bool _computeSha256;
+    private BatchValidationMode _batchMode = BatchValidationMode.StopOnFirstFailure;
     private List<CustomFormatRule>? _customRules;
 
     /// <summary>
@@ -68,9 +72,7 @@ public sealed class FilePolicyBuilder
         return this;
     }
 
-    /// <summary>
-    /// Autorise un format binaire personnalisé ou propriétaire via son extension et ses magic bytes.
-    /// </summary>
+    /// <summary>Autorise un format de fichier personnalisé à partir de son extension et de ses premiers octets caractéristiques.</summary>
     public FilePolicyBuilder AllowCustomFormat(
         string extension,
         byte[] magicBytes,
@@ -103,10 +105,11 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
-    /// Personnalise les limites anti-ZIP bomb pour les archives (Office, OpenDocument, ZIP).
+    /// Personnalise les limites de sécurité pour les archives (Word, Excel, PowerPoint, OpenDocument, ZIP)
+    /// afin d'éviter qu'un petit fichier compressé ne sature le serveur.
     /// </summary>
-    /// <param name="maxEntries">Nombre maximal d'entrées autorisées dans l'archive (5 000 par défaut).</param>
-    /// <param name="maxUncompressedSize">Taille totale décompressée maximale autorisée (100 Mio par défaut).</param>
+    /// <param name="maxEntries">Nombre maximal de fichiers autorisés à l'intérieur de l'archive (5 000 par défaut).</param>
+    /// <param name="maxUncompressedSize">Taille totale maximale une fois décompressée (100 Mio par défaut).</param>
     public FilePolicyBuilder WithArchiveLimits(int? maxEntries = null, FileSize? maxUncompressedSize = null)
     {
         if (maxEntries.HasValue)
@@ -125,12 +128,11 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
-    /// Active la validation stricte du nom de fichier (anti-Path Traversal, caractères interdits,
-    /// double extension exécutable et longueur maximale) pour <c>IFormFile</c> ainsi que pour les flux <c>Stream</c> (y compris <c>CanSeek == false</c>).
-    /// Désactivée par défaut.
+    /// Active la vérification stricte du nom de fichier (bloque les chemins de dossiers, caractères interdits,
+    /// doubles extensions trompeuses et noms trop longs). Désactivée par défaut.
     /// </summary>
-    /// <param name="maxLength">Nombre maximal de caractères autorisés dans le nom de fichier (255 par défaut).</param>
-    public FilePolicyBuilder WithFileNameValidation(int maxLength = FileValidationPolicy.DefaultMaxFileNameLength)
+    /// <param name="maxLength">Nombre maximal de caractères autorisés dans le nom du fichier (255 par défaut).</param>
+    public FilePolicyBuilder WithFileNameValidation(int maxLength = 255)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLength);
         _validateFileName = true;
@@ -139,10 +141,10 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
-    /// Enregistre un validateur asynchrone personnalisé (ex. scan antivirus ClamAV ou contrôle métier sur le flux)
-    /// exécuté après tous les contrôles intégrés de FileGuard.
+    /// Ajoute votre propre vérification asynchrone (par exemple un antivirus comme ClamAV)
+    /// qui s'exécutera automatiquement si tous les contrôles de FileGuard ont réussi.
     /// </summary>
-    /// <param name="validator">Le délégué asynchrone appelé si les validations intégrées ont réussi.</param>
+    /// <param name="validator">Votre fonction de vérification personnalisée.</param>
     public FilePolicyBuilder WithCustomValidator(CustomFileValidator validator)
     {
         ArgumentNullException.ThrowIfNull(validator);
@@ -179,6 +181,27 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
+    /// Active le calcul automatique de l'empreinte unique SHA-256 du fichier (utile pour éviter les doublons
+    /// ou tracer les fichiers envoyés dans vos journaux d'audit) dans <see cref="StreamValidationResult.Sha256Hash"/>.
+    /// </summary>
+    public FilePolicyBuilder WithSha256Hash()
+    {
+        _computeSha256 = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Définit le comportement lors de l'envoi de plusieurs fichiers en même temps :
+    /// s'arrêter au premier fichier invalide (par défaut) ou tous les vérifier pour renvoyer la liste complète des erreurs.
+    /// </summary>
+    /// <param name="mode">Le mode de validation par lot à appliquer.</param>
+    public FilePolicyBuilder WithBatchValidationMode(BatchValidationMode mode)
+    {
+        _batchMode = mode;
+        return this;
+    }
+
+    /// <summary>
     /// Construit l'instance immuable de la politique de validation.
     /// </summary>
     public FileValidationPolicy Build()
@@ -198,6 +221,8 @@ public sealed class FilePolicyBuilder
             _customValidator,
             _sanitizeContent,
             _maxImageWidth,
-            _maxImageHeight);
+            _maxImageHeight,
+            _computeSha256,
+            _batchMode);
     }
 }

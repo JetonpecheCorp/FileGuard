@@ -1,16 +1,19 @@
 namespace FileGuard.Abstractions;
 
 /// <summary>
-/// Résultat de la validation d'un flux brut (<see cref="Stream"/>), incluant le flux rejouable complet.
+/// Résultat de la validation (et éventuellement du nettoyage) d'un fichier sous forme de flux (<see cref="Stream"/>),
+/// contenant le statut, le flux prêt à être enregistré et, si demandé, son empreinte SHA-256.
 /// </summary>
-/// <param name="Status">Statut de validation du flux.</param>
-/// <param name="Stream">Flux complet rejouable depuis l'octet 0.</param>
+/// <param name="Status">Résultat détaillé de la vérification.</param>
+/// <param name="Stream">Flux complet (ou nettoyé) prêt à être lu depuis le début.</param>
+/// <param name="Sha256Hash">Empreinte unique SHA-256 du fichier en hexadécimal minuscule si <c>WithSha256Hash()</c> est activé, sinon <see langword="null"/>.</param>
 public readonly record struct StreamValidationResult(
     FileValidationStatus Status,
-    Stream Stream)
+    Stream Stream,
+    string? Sha256Hash = null)
 {
     /// <summary>
-    /// Indique si le flux a été validé avec succès.
+    /// Indique si le fichier a été validé avec succès.
     /// </summary>
     public bool IsValid => Status == FileValidationStatus.Valid;
 }

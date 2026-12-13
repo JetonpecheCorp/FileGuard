@@ -8,6 +8,8 @@ namespace FileGuard.Policies;
 /// </summary>
 public sealed class FileGuardOptions
 {
+    internal FileGuardOptions() { }
+
     internal Dictionary<string, FileValidationPolicy> Policies { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal FileValidationPolicy? DefaultPolicy { get; private set; }
 
@@ -149,6 +151,13 @@ public sealed class FileGuardOptions
         {
             builder.WithMaxImageDimensions(maxImgW, maxImgH);
         }
+
+        if (TryGetBool(section, "ComputeSha256", out bool computeSha256) && computeSha256)
+            builder.WithSha256Hash();
+
+        var batchModeRaw = section["BatchMode"];
+        if (string.Equals(batchModeRaw, "ValidateAll", StringComparison.OrdinalIgnoreCase))
+            builder.WithBatchValidationMode(BatchValidationMode.ValidateAll);
 
         return builder.Build();
     }

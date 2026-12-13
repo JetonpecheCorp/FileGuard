@@ -159,10 +159,13 @@ var policy = FileValidationPolicy.Create()
 
 FileValidationStatus status2 = await file.ValidateWithPolicyAsync(policy);
 
-// Upload multiple (fail-fast au premier fichier invalide)
+// Upload multiple : arrêt au premier échec par défaut (StopOnFirstFailure)
 BatchValidationResult batch = await files.ValidateAllWithPolicyAsync();
-if (!batch.IsValid)
-    return Results.BadRequest(new { batch.Status, batch.FailedFileIndex, batch.FailedFileName });
+
+// Ou tout vérifier et récupérer la liste complète des fichiers rejetés (ValidateAll)
+BatchValidationResult fullBatch = await files.ValidateAllWithPolicyAsync(BatchValidationMode.ValidateAll);
+if (!fullBatch.IsValid)
+    return Results.BadRequest(fullBatch.Failures); // Liste de (FileIndex, FileName, Status)
 ```
 
 ---
@@ -174,7 +177,8 @@ if (!batch.IsValid)
 | **Anti-Pixel Flood** | `.WithMaxImageDimensions(w, h)` | Bloque les images déclarant une résolution géante (PNG, JPEG, GIF, BMP, WebP) avant qu'elles ne saturent la RAM. |
 | **Anti-ZIP Bomb** | `.WithArchiveLimits(entries, size)` | Limite les entrées et la taille décompressée (défaut : 5 000 entrées, 100 Mio, ratio 100:1). |
 | **Nom de fichier** *(opt-in)* | `.WithFileNameValidation(maxLen)`<br>`file.HasValidFileName()` | Bloque `..`, `/`, `\`, caractères interdits et doubles extensions exécutables (`malware.exe.png`). Désactivé par défaut. |
-| **Nettoyage auto** *(opt-in)* | `.WithSanitization()`<br>`file.SanitizeAndValidateAsync(...)` | Nettoie SVG (scripts/XXE), XML (XXE), CSV (formules), JPEG/PNG (EXIF/GPS) et Office (macros/`.rels`). Les PDF piégés restent rejetés. |
+| **Nettoyage auto** *(opt-in)* | `.WithSanitization()`<br>`file.SanitizeAndValidateAsync(...)`<br>`httpContext.GetSanitizedFile()` | Nettoie SVG (scripts/XXE), XML (XXE), CSV (formules), JPEG/PNG/WebP (EXIF/GPS/XMP) et Office/OpenDocument (macros/`.rels`). Les PDF piégés restent rejetés. |
+| **Empreinte SHA-256** *(opt-in)* | `.WithSha256Hash()`<br>`result.Sha256Hash` / `httpContext.GetFileSha256()` | Calcule automatiquement le SHA-256 du fichier pour la déduplication ou l'audit. |
 | **Hook Antivirus** | `.WithCustomValidator(...)` | Exécute un scan asynchrone personnalisé (ex. ClamAV) sur le flux positionné à l'octet 0. |
 
 ```csharp
@@ -247,14 +251,14 @@ options.AddPolicy("BackupSqlite", policy => policy
 | Cible | Méthodes principales | Description |
 | :--- | :--- | :--- |
 | **`IServiceCollection`** | `AddFileGuard(options => ...)`<br>`AddFileGuard(configurationSection, options => ...)` | Enregistre les politiques (code ou `appsettings.json`, 100 % Native AOT) et configure JSON. |
-| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile)`<br>`AddFileGuard(policyName, requireAtLeastOneFile)` | Protège automatiquement un endpoint Minimal API via un filtre natif. |
+| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile)`<br>`AddFileGuard(policyName, requireAtLeastOneFile)` | Protège automatiquement un endpoint Minimal API (et nettoie / calcule SHA-256 via `httpContext.GetSanitizedFile()` / `GetFileSha256()`). |
 | **`IFormFile` (Politiques)** | `ValidateWithPolicy` / `ValidateWithPolicyAsync`<br>`HasValidFileName(maxLength)` | Retourne `FileValidationStatus`, ou vérifie ponctuellement la sûreté du nom de fichier. |
 | **`IFormFile` (Catégories)** | `IsImage`, `IsVideo`, `IsDocument`, `IsAudio`, `IsArchive` *(+ `*Async`)* | Retourne `bool` pour un ou plusieurs formats `[Flags]` et une taille max optionnelle. |
 | **`IFormFile` (Unitaires)** | **Images :** `IsJpg`, `IsPng`, `IsWebp`, `IsGif`, `IsBmp`, `IsSvg`, `IsIco`, `IsHeic`, `IsAvif`, `IsTiff`<br>**Vidéos :** `IsMp4`, `IsMov`, `IsWebm`, `IsAvi`, `IsMkv`<br>**Documents :** `IsPdf`, `IsDocx`, `IsXlsx`, `IsPptx`, `IsCsv`, `IsTxt`, `IsJson`, `IsXml`, `IsRtf`, `IsOdt`, `IsOds`, `IsOdp`<br>**Audio :** `IsMp3`, `IsWav`, `IsOgg`, `IsFlac`, `IsM4a`, `IsAac`, `IsOpus`<br>**Archives :** `IsZip`, `IsGzip`, `IsTar`<br>*(toutes disponibles en `*Async`)* | Vérification directe d'un format précis avec `maxSize` optionnel. |
 | **`IFormFile` (Nettoyage)** | `SanitizeAndValidate` / `SanitizeAndValidateAsync`<br>`SanitizeAndValidateImageAsync`, `...DocumentAsync`, `...JpgAsync`, `...PngAsync`, `...SvgAsync`, `...CsvAsync`, `...XmlAsync`, `...DocxAsync`, `...XlsxAsync`, `...PptxAsync`<br>`Is*(out Stream?)` *(sync)* | Valide et nettoie automatiquement le fichier (scripts, macros, formules, EXIF/GPS) puis renvoie un flux propre. |
-| **`IEnumerable<IFormFile>`** | `ValidateAllWithPolicy` / `ValidateAllWithPolicyAsync` | Valide un lot complet (*fail-fast*) et retourne un `BatchValidationResult`. |
-| **`Stream`** | `ValidateWithPolicy(fileName)` / `ValidateWithPolicyAsync(fileName)` | Valide (et nettoie si `WithSanitization()`) un flux navigable ou non-navigable. |
-| **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Builder fluide (`Allow*`, `MaxSize`, `WithMaxImageDimensions`, `WithArchiveLimits`, `WithFileNameValidation`, `WithSanitization`, `WithCustomValidator`, `Build`). |
+| **`IEnumerable<IFormFile>`** | `ValidateAllWithPolicy` / `ValidateAllWithPolicyAsync` | Valide un lot (*fail-fast* par défaut, ou tous les fichiers avec `BatchValidationMode.ValidateAll` pour obtenir `Failures`). |
+| **`Stream`** | `ValidateWithPolicy(fileName)` / `ValidateWithPolicyAsync(fileName)`<br>`IsPngAsync`, `IsJpgAsync`, `IsWebpAsync`, `IsSvgAsync`, `IsPdfAsync`, `IsCsvAsync`, `IsZipAsync`<br>`SanitizeAndValidate*Async` | Valide (et nettoie si demandé) un flux navigable ou non-navigable, avec `Sha256Hash` optionnel. |
+| **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Builder fluide (`Allow*`, `MaxSize`, `WithMaxImageDimensions`, `WithArchiveLimits`, `WithFileNameValidation`, `WithSanitization`, `WithSha256Hash`, `WithBatchValidationMode`, `WithCustomValidator`, `Build`). |
 | **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Taille de fichier immuable (conversion implicite depuis `long`). |
 
 ### Codes de statut (`FileValidationStatus`)
