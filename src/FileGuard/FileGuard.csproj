@@ -20,6 +20,7 @@
     <Description>High-performance, zero-allocation, Native AOT-compatible uploaded file validation for ASP.NET Core (.NET 10+): magic bytes, audio/video/image/document verification, OpenXML &amp; anti-ZIP bomb, anti-XSS SVG, anti-XXE XML, anti-JS PDF, CSV formula injection protection, and non-seekable stream support.</Description>
     <PackageTags>aspnet;aspnetcore;file-upload;validation;security;magic-bytes;native-aot;zero-allocation;minimal-api</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/JetonpecheCorp/FileGuard</PackageProjectUrl>
     <RepositoryUrl>https://github.com/JetonpecheCorp/FileGuard</RepositoryUrl>
@@ -44,7 +45,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Embarque les README à la racine du package NuGet -->
+    <!-- Embarque le logo et les README à la racine du package NuGet -->
+    <None Include="..\..\icon.png" Pack="true" PackagePath="\" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\README.en.md" Pack="true" PackagePath="\" />
     <!-- Documentation XML traduite en anglais (le français reste la langue par défaut) -->

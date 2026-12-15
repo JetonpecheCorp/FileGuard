@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icon.png" alt="Logo FileGuard" width="180" />
+</p>
+
 # FileGuard
 
 **Langue / Language :** Français | [English](README.en.md)
