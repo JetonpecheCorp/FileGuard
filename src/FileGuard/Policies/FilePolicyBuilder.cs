@@ -24,6 +24,8 @@ public sealed class FilePolicyBuilder
     private int? _maxImageWidth;
     private int? _maxImageHeight;
     private bool _computeSha256;
+    private bool _generateRandomFileName;
+    private bool _useGuidV7;
     private BatchValidationMode _batchMode = BatchValidationMode.StopOnFirstFailure;
     private List<CustomFormatRule>? _customRules;
 
@@ -191,6 +193,19 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
+    /// Active la génération automatique d'un nom de fichier aléatoire sûr prêt pour le stockage
+    /// (<c>Guid.NewGuid()</c> par défaut, ou <c>Guid.CreateVersion7()</c> si <paramref name="useGuidV7"/> vaut <see langword="true"/>),
+    /// disponible via <see cref="StreamValidationResult.RandomFileName"/> et <c>HttpContext.GetRandomFileName()</c>.
+    /// </summary>
+    /// <param name="useGuidV7">Utilise <c>Guid.CreateVersion7()</c> (ordonné chronologiquement) au lieu de <c>Guid.NewGuid()</c> (<see langword="false"/> par défaut).</param>
+    public FilePolicyBuilder WithRandomFileName(bool useGuidV7 = false)
+    {
+        _generateRandomFileName = true;
+        _useGuidV7 = useGuidV7;
+        return this;
+    }
+
+    /// <summary>
     /// Définit le comportement lors de l'envoi de plusieurs fichiers en même temps :
     /// s'arrêter au premier fichier invalide (par défaut) ou tous les vérifier pour renvoyer la liste complète des erreurs.
     /// </summary>
@@ -223,6 +238,8 @@ public sealed class FilePolicyBuilder
             _maxImageWidth,
             _maxImageHeight,
             _computeSha256,
-            _batchMode);
+            _batchMode,
+            _generateRandomFileName,
+            _useGuidV7);
     }
 }

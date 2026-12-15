@@ -25,6 +25,7 @@ public static class ServiceCollectionExtensions
         configure(options);
 
         FilePolicyRegistry.Initialize(options.Policies, options.DefaultPolicy);
+        services.AddSingleton(new FilePolicyStore(options.Policies, options.DefaultPolicy));
 
         services.ConfigureHttpJsonOptions(jsonOptions => jsonOptions.SerializerOptions.TypeInfoResolverChain.Insert(0, FileGuardJsonContext.Default));
 

@@ -3,6 +3,7 @@ using FileGuard.Internal;
 using FileGuard.Policies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FileGuard.Extensions;
 
@@ -24,7 +25,7 @@ public static class RouteHandlerBuilderExtensions
     {
         return builder.AddEndpointFilter(async (context, next) =>
         {
-            if (!FilePolicyRegistry.TryGetDefaultPolicy(out var policy) || policy is null)
+            if (!TryResolveDefaultPolicy(context.HttpContext, out var policy) || policy is null)
                 return Results.Problem("FileGuard default policy is not configured.", statusCode: StatusCodes.Status500InternalServerError);
 
             var errorResult = await ValidateRequestFilesAsync(context.HttpContext, policy, requireAtLeastOneFile, batchMode);
@@ -49,12 +50,30 @@ public static class RouteHandlerBuilderExtensions
 
         return builder.AddEndpointFilter(async (context, next) =>
         {
-            if (!FilePolicyRegistry.TryGetPolicy(policyName, out var policy) || policy is null)
+            if (!TryResolvePolicy(context.HttpContext, policyName, out var policy) || policy is null)
                 return Results.Problem($"FileGuard policy '{policyName}' was not found.", statusCode: StatusCodes.Status500InternalServerError);
 
             var errorResult = await ValidateRequestFilesAsync(context.HttpContext, policy, requireAtLeastOneFile, batchMode);
             return errorResult ?? await next(context);
         });
+    }
+
+    private static bool TryResolveDefaultPolicy(HttpContext httpContext, out FileValidationPolicy? policy)
+    {
+        var store = httpContext.RequestServices?.GetService<FilePolicyStore>();
+        if (store is not null)
+            return store.TryGetDefaultPolicy(out policy);
+
+        return FilePolicyRegistry.TryGetDefaultPolicy(out policy);
+    }
+
+    private static bool TryResolvePolicy(HttpContext httpContext, string policyName, out FileValidationPolicy? policy)
+    {
+        var store = httpContext.RequestServices?.GetService<FilePolicyStore>();
+        if (store is not null)
+            return store.TryGetPolicy(policyName, out policy);
+
+        return FilePolicyRegistry.TryGetPolicy(policyName, out policy);
     }
 
     private static async ValueTask<IResult?> ValidateRequestFilesAsync(
@@ -86,6 +105,9 @@ public static class RouteHandlerBuilderExtensions
             Dictionary<string, string>? hashes = policy.ComputeSha256
                 ? new Dictionary<string, string>(form.Files.Count, StringComparer.OrdinalIgnoreCase)
                 : null;
+            Dictionary<string, string>? randomNames = policy.GenerateRandomFileName
+                ? new Dictionary<string, string>(form.Files.Count, StringComparer.OrdinalIgnoreCase)
+                : null;
             List<FileValidationFailure>? failures = null;
 
             for (int i = 0; i < form.Files.Count; i++)
@@ -111,11 +133,14 @@ public static class RouteHandlerBuilderExtensions
                 }
 
                 httpContext.Response.RegisterForDisposeAsync(result.Stream);
-                string key = !string.IsNullOrWhiteSpace(file.Name) ? file.Name : (file.FileName ?? $"file_{i}");
+                string key = ResolveUniqueKey(sanitizedFiles, file, i);
                 sanitizedFiles[key] = result.Stream;
 
                 if (hashes is not null && result.Sha256Hash is not null)
                     hashes[key] = result.Sha256Hash;
+
+                if (randomNames is not null && result.RandomFileName is not null)
+                    randomNames[key] = result.RandomFileName;
             }
 
             if (failures is { Count: > 0 })
@@ -131,16 +156,75 @@ public static class RouteHandlerBuilderExtensions
             httpContext.Items[HttpContextExtensions.SanitizedFilesKey] = sanitizedFiles;
             if (hashes is not null)
                 httpContext.Items[HttpContextExtensions.FileHashesKey] = hashes;
+            if (randomNames is not null)
+                httpContext.Items[HttpContextExtensions.RandomFileNamesKey] = randomNames;
 
             return null;
         }
 
         var batchResult = await form.Files.ValidateAllWithPolicyAsync(policy, effectiveBatchMode, httpContext.RequestAborted);
-        if (batchResult.IsValid)
-            return null;
+        if (!batchResult.IsValid)
+        {
+            return batchResult.Status == FileValidationStatus.FileTooLarge && batchResult.Failures is null
+                ? Results.StatusCode(StatusCodes.Status413PayloadTooLarge)
+                : Results.Json(batchResult, FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status400BadRequest);
+        }
 
-        return batchResult.Status == FileValidationStatus.FileTooLarge && batchResult.Failures is null
-            ? Results.StatusCode(StatusCodes.Status413PayloadTooLarge)
-            : Results.Json(batchResult, FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status400BadRequest);
+        if (policy.ComputeSha256 || policy.GenerateRandomFileName)
+        {
+            Dictionary<string, string>? hashes = policy.ComputeSha256
+                ? new Dictionary<string, string>(form.Files.Count, StringComparer.OrdinalIgnoreCase)
+                : null;
+            Dictionary<string, string>? randomNames = policy.GenerateRandomFileName
+                ? new Dictionary<string, string>(form.Files.Count, StringComparer.OrdinalIgnoreCase)
+                : null;
+
+            for (int i = 0; i < form.Files.Count; i++)
+            {
+                var file = form.Files[i];
+                if (hashes is not null)
+                {
+                    string? hash = await FileValidationEngine.ComputeFormFileSha256Async(file, httpContext.RequestAborted);
+                    if (hash is not null)
+                    {
+                        string key = ResolveUniqueKey(hashes, file, i);
+                        hashes[key] = hash;
+                    }
+                }
+
+                if (randomNames is not null)
+                {
+                    string key = ResolveUniqueKey(randomNames, file, i);
+                    randomNames[key] = FileValidationEngine.GenerateRandomFileName(file.FileName, policy.UseGuidV7);
+                }
+            }
+
+            if (hashes is not null)
+                httpContext.Items[HttpContextExtensions.FileHashesKey] = hashes;
+            if (randomNames is not null)
+                httpContext.Items[HttpContextExtensions.RandomFileNamesKey] = randomNames;
+        }
+
+        return null;
+    }
+
+    private static string ResolveUniqueKey<TValue>(Dictionary<string, TValue> map, IFormFile file, int index)
+    {
+        string primary = !string.IsNullOrWhiteSpace(file.Name) ? file.Name : (file.FileName ?? $"file_{index}");
+        if (!map.ContainsKey(primary))
+            return primary;
+
+        if (!string.IsNullOrWhiteSpace(file.FileName) && !map.ContainsKey(file.FileName))
+            return file.FileName;
+
+        string indexed = $"{primary}_{index}";
+        int suffix = index;
+        while (map.ContainsKey(indexed))
+        {
+            suffix++;
+            indexed = $"{primary}_{suffix}";
+        }
+
+        return indexed;
     }
 }

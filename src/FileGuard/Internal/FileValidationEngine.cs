@@ -15,6 +15,11 @@ internal static class FileValidationEngine
 
     public static FileValidationStatus Validate(IFormFile? file, FileValidationPolicy policy)
     {
+        return FileGuardMetrics.Record(ValidateCore(file, policy));
+    }
+
+    private static FileValidationStatus ValidateCore(IFormFile? file, FileValidationPolicy policy)
+    {
         if (!TryPreValidate(file, policy, out var definition, out var preStatus))
             return preStatus;
 
@@ -46,10 +51,22 @@ internal static class FileValidationEngine
         }
     }
 
-    public static async ValueTask<FileValidationStatus> ValidateAsync(
+    public static ValueTask<FileValidationStatus> ValidateAsync(
         IFormFile? file,
         FileValidationPolicy policy,
         CancellationToken cancellationToken = default)
+    {
+        var task = ValidateCoreAsync(file, policy, cancellationToken);
+        return FileGuardMetrics.IsEnabled ? AwaitAndRecordStatusAsync(task) : task;
+    }
+
+    private static async ValueTask<FileValidationStatus> AwaitAndRecordStatusAsync(ValueTask<FileValidationStatus> task)
+        => FileGuardMetrics.Record(await task);
+
+    private static async ValueTask<FileValidationStatus> ValidateCoreAsync(
+        IFormFile? file,
+        FileValidationPolicy policy,
+        CancellationToken cancellationToken)
     {
         if (!TryPreValidate(file, policy, out var definition, out var preStatus))
             return preStatus;
@@ -87,6 +104,18 @@ internal static class FileValidationEngine
     // =========================================================================
 
     public static StreamValidationResult ValidateStream(
+        Stream? stream,
+        string fileName,
+        FileValidationPolicy policy)
+    {
+        var result = ValidateStreamCore(stream, fileName, policy);
+        if (result.IsValid && policy.GenerateRandomFileName && result.RandomFileName is null)
+            result = result with { RandomFileName = GenerateRandomFileName(fileName, policy.UseGuidV7) };
+
+        return FileGuardMetrics.Record(result);
+    }
+
+    private static StreamValidationResult ValidateStreamCore(
         Stream? stream,
         string fileName,
         FileValidationPolicy policy)
@@ -140,11 +169,35 @@ internal static class FileValidationEngine
         return ValidateNonSeekableStreamSync(stream, fileName, policy);
     }
 
-    public static async ValueTask<StreamValidationResult> ValidateStreamAsync(
+    public static ValueTask<StreamValidationResult> ValidateStreamAsync(
         Stream? stream,
         string fileName,
         FileValidationPolicy policy,
         CancellationToken cancellationToken = default)
+    {
+        var task = ValidateStreamCoreAsync(stream, fileName, policy, cancellationToken);
+        return (FileGuardMetrics.IsEnabled || policy.GenerateRandomFileName)
+            ? AwaitAndFinalizeStreamAsync(task, fileName, policy)
+            : task;
+    }
+
+    private static async ValueTask<StreamValidationResult> AwaitAndFinalizeStreamAsync(
+        ValueTask<StreamValidationResult> task,
+        string? fileName,
+        FileValidationPolicy policy)
+    {
+        var result = await task;
+        if (result.IsValid && policy.GenerateRandomFileName && result.RandomFileName is null)
+            result = result with { RandomFileName = GenerateRandomFileName(fileName, policy.UseGuidV7) };
+
+        return FileGuardMetrics.Record(result);
+    }
+
+    private static async ValueTask<StreamValidationResult> ValidateStreamCoreAsync(
+        Stream? stream,
+        string fileName,
+        FileValidationPolicy policy,
+        CancellationToken cancellationToken)
     {
         if (stream is null || !stream.CanRead)
             return new StreamValidationResult(FileValidationStatus.UnreadableStream, stream ?? Stream.Null);
@@ -199,6 +252,15 @@ internal static class FileValidationEngine
 
     public static StreamValidationResult ValidateAndSanitize(IFormFile? file, FileValidationPolicy policy)
     {
+        var result = ValidateAndSanitizeCore(file, policy);
+        if (result.IsValid && policy.GenerateRandomFileName && result.RandomFileName is null)
+            result = result with { RandomFileName = GenerateRandomFileName(file?.FileName, policy.UseGuidV7) };
+
+        return FileGuardMetrics.Record(result);
+    }
+
+    private static StreamValidationResult ValidateAndSanitizeCore(IFormFile? file, FileValidationPolicy policy)
+    {
         if (!TryPreValidate(file, policy, out var definition, out var preStatus))
             return new StreamValidationResult(preStatus, Stream.Null);
 
@@ -216,10 +278,21 @@ internal static class FileValidationEngine
         }
     }
 
-    public static async ValueTask<StreamValidationResult> ValidateAndSanitizeAsync(
+    public static ValueTask<StreamValidationResult> ValidateAndSanitizeAsync(
         IFormFile? file,
         FileValidationPolicy policy,
         CancellationToken cancellationToken = default)
+    {
+        var task = ValidateAndSanitizeCoreAsync(file, policy, cancellationToken);
+        return (FileGuardMetrics.IsEnabled || policy.GenerateRandomFileName)
+            ? AwaitAndFinalizeStreamAsync(task, file?.FileName, policy)
+            : task;
+    }
+
+    private static async ValueTask<StreamValidationResult> ValidateAndSanitizeCoreAsync(
+        IFormFile? file,
+        FileValidationPolicy policy,
+        CancellationToken cancellationToken)
     {
         if (!TryPreValidate(file, policy, out var definition, out var preStatus))
             return new StreamValidationResult(preStatus, Stream.Null);
@@ -1050,6 +1123,60 @@ internal static class FileValidationEngine
             stream.Position = 0;
 
         return await validator(stream, fileName, cancellationToken);
+    }
+
+    internal static string GenerateRandomFileName(string? originalFileName, bool useGuidV7)
+    {
+        Guid guid = useGuidV7 ? Guid.CreateVersion7() : Guid.NewGuid();
+        Span<char> buffer = stackalloc char[49]; // 32 (Guid "N") + 1 ('.') + 16 (extension max)
+        guid.TryFormat(buffer, out _, "N");
+
+        if (string.IsNullOrWhiteSpace(originalFileName))
+            return new string(buffer[..32]);
+
+        ReadOnlySpan<char> rawExt = Path.GetExtension(originalFileName.AsSpan()).TrimStart('.');
+        if (rawExt.IsEmpty || rawExt.Length > 16)
+            return new string(buffer[..32]);
+
+        buffer[32] = '.';
+        for (int i = 0; i < rawExt.Length; i++)
+        {
+            char c = rawExt[i];
+            if (!char.IsAsciiLetterOrDigit(c))
+                return new string(buffer[..32]);
+
+            buffer[33 + i] = char.ToLowerInvariant(c);
+        }
+
+        return new string(buffer[..(33 + rawExt.Length)]);
+    }
+
+    internal static async ValueTask<string?> ComputeFormFileSha256Async(IFormFile? file, CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0)
+            return null;
+
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            if (!stream.CanRead)
+                return null;
+
+            long originalPos = stream.CanSeek ? stream.Position : 0;
+            if (stream.CanSeek)
+                stream.Position = 0;
+
+            string hash = await ComputeSha256HexAsync(stream, cancellationToken);
+
+            if (stream.CanSeek)
+                stream.Position = originalPos;
+
+            return hash;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string ComputeSha256Hex(ReadOnlySpan<byte> bytes)

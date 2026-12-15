@@ -11,37 +11,24 @@ public sealed class FileValidationPolicy
 {
     internal const int DefaultMaxFileNameLength = 255;
 
-    /// <summary>Formats d'image autorisés par cette politique.</summary>
-    public ImageFormat AllowedImages { get; }
-    /// <summary>Formats vidéo autorisés par cette politique.</summary>
-    public VideoFormat AllowedVideos { get; }
-    /// <summary>Formats de document autorisés par cette politique.</summary>
-    public DocumentFormat AllowedDocuments { get; }
-    /// <summary>Formats audio autorisés par cette politique.</summary>
-    public AudioFormat AllowedAudios { get; }
-    /// <summary>Formats d'archive génériques autorisés par cette politique.</summary>
-    public ArchiveFormat AllowedArchives { get; }
-    /// <summary>Taille maximale autorisée pour un fichier, ou <see langword="null"/> si illimitée.</summary>
-    public FileSize? MaxFileSize { get; }
-    /// <summary>Nombre maximal d'entrées autorisées dans une archive (Office, OpenDocument, ZIP), ou <see langword="null"/> pour la valeur par défaut.</summary>
-    public int? MaxArchiveEntries { get; }
-    /// <summary>Taille décompressée maximale autorisée pour une archive (Office, OpenDocument, ZIP), ou <see langword="null"/> pour la valeur par défaut.</summary>
-    public FileSize? MaxArchiveUncompressedSize { get; }
-    /// <summary>Indique si la validation stricte du nom de fichier (anti-Path Traversal, caractères interdits, double extension exécutable) est activée (<see langword="false"/> par défaut).</summary>
-    public bool ValidateFileName { get; }
-    /// <summary>Longueur maximale autorisée pour le nom de fichier lorsque <see cref="ValidateFileName"/> est activé.</summary>
-    public int MaxFileNameLength { get; }
+    internal ImageFormat AllowedImages { get; }
+    internal VideoFormat AllowedVideos { get; }
+    internal DocumentFormat AllowedDocuments { get; }
+    internal AudioFormat AllowedAudios { get; }
+    internal ArchiveFormat AllowedArchives { get; }
+    internal FileSize? MaxFileSize { get; }
+    internal int? MaxArchiveEntries { get; }
+    internal FileSize? MaxArchiveUncompressedSize { get; }
+    internal bool ValidateFileName { get; }
+    internal int MaxFileNameLength { get; }
     internal CustomFileValidator? CustomValidator { get; }
-    /// <summary>Indique si le fichier doit être nettoyé automatiquement des éléments dangereux ou cachés (scripts, macros, formules, données EXIF) lorsque la méthode utilisée renvoie un flux (<see langword="false"/> par défaut).</summary>
-    public bool SanitizeContent { get; }
-    /// <summary>Largeur maximale autorisée en pixels pour une image, ou <see langword="null"/> si illimitée.</summary>
-    public int? MaxImageWidth { get; }
-    /// <summary>Hauteur maximale autorisée en pixels pour une image, ou <see langword="null"/> si illimitée.</summary>
-    public int? MaxImageHeight { get; }
-    /// <summary>Indique si l'empreinte unique SHA-256 du fichier doit être calculée automatiquement lors de la validation (<see langword="false"/> par défaut).</summary>
-    public bool ComputeSha256 { get; }
-    /// <summary>Mode utilisé par défaut lors de l'envoi de plusieurs fichiers en même temps (<see cref="BatchValidationMode.StopOnFirstFailure"/> par défaut).</summary>
-    public BatchValidationMode BatchMode { get; }
+    internal bool SanitizeContent { get; }
+    internal int? MaxImageWidth { get; }
+    internal int? MaxImageHeight { get; }
+    internal bool ComputeSha256 { get; }
+    internal bool GenerateRandomFileName { get; }
+    internal bool UseGuidV7 { get; }
+    internal BatchValidationMode BatchMode { get; }
     internal IReadOnlyList<CustomFormatRule> CustomRules { get; }
     internal FrozenDictionary<string, FormatDefinition>? CompiledCustomFormats { get; }
 
@@ -62,7 +49,9 @@ public sealed class FileValidationPolicy
         int? maxImageWidth = null,
         int? maxImageHeight = null,
         bool computeSha256 = false,
-        BatchValidationMode batchMode = BatchValidationMode.StopOnFirstFailure)
+        BatchValidationMode batchMode = BatchValidationMode.StopOnFirstFailure,
+        bool generateRandomFileName = false,
+        bool useGuidV7 = false)
     {
         AllowedImages = allowedImages;
         AllowedVideos = allowedVideos;
@@ -79,6 +68,8 @@ public sealed class FileValidationPolicy
         MaxImageWidth = maxImageWidth;
         MaxImageHeight = maxImageHeight;
         ComputeSha256 = computeSha256;
+        GenerateRandomFileName = generateRandomFileName;
+        UseGuidV7 = useGuidV7;
         BatchMode = batchMode;
         CustomRules = customRules ?? [];
         CompiledCustomFormats = CustomRules.Count > 0 ? CompileCustomFormats(CustomRules) : null;

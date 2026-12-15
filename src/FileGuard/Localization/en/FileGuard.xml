@@ -415,57 +415,16 @@
       <summary>Sets the behavior when multiple files are uploaded together: stop on the first invalid file (default) or check every file and return the complete list of errors.</summary>
       <param name="mode">The batch validation mode to apply.</param>
     </member>
+    <member name="M:FileGuard.Policies.FilePolicyBuilder.WithRandomFileName(System.Boolean)">
+      <summary>Enables automatic generation of a safe random storage file name (<c>Guid.NewGuid()</c> by default, or <c>Guid.CreateVersion7()</c> when <paramref name="useGuidV7"/> is <see langword="true"/>), available via <see cref="P:FileGuard.Abstractions.StreamValidationResult.RandomFileName"/> and <c>HttpContext.GetRandomFileName()</c>.</summary>
+      <param name="useGuidV7">Uses time-ordered <c>Guid.CreateVersion7()</c> instead of <c>Guid.NewGuid()</c> (<see langword="false"/> by default).</param>
+    </member>
     <member name="M:FileGuard.Policies.FilePolicyBuilder.Build">
       <summary>Builds the immutable validation policy instance.</summary>
     </member>
 
     <member name="T:FileGuard.Policies.FileValidationPolicy">
       <summary>Represents an immutable validation policy for uploaded files.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedImages">
-      <summary>Image formats allowed by this policy.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedVideos">
-      <summary>Video formats allowed by this policy.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedDocuments">
-      <summary>Document formats allowed by this policy.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedAudios">
-      <summary>Audio formats allowed by this policy.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.AllowedArchives">
-      <summary>Generic archive formats allowed by this policy.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxFileSize">
-      <summary>Maximum allowed file size, or <see langword="null"/> if unlimited.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxArchiveEntries">
-      <summary>Maximum number of entries allowed in an archive (Office, OpenDocument, ZIP), or <see langword="null"/> for the default limit.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxArchiveUncompressedSize">
-      <summary>Maximum uncompressed size allowed for an archive (Office, OpenDocument, ZIP), or <see langword="null"/> for the default limit.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.ValidateFileName">
-      <summary>Indicates whether strict file name validation (anti-Path Traversal, forbidden characters, executable double extension) is enabled (<see langword="false"/> by default).</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxFileNameLength">
-      <summary>Maximum allowed file name length when <see cref="P:FileGuard.Policies.FileValidationPolicy.ValidateFileName"/> is enabled.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.SanitizeContent">
-      <summary>Indicates whether the file should be automatically cleaned of dangerous or hidden content (scripts, macros, formulas, GPS/EXIF photo data) when using a method that returns a stream (<see langword="false"/> by default).</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxImageWidth">
-      <summary>Maximum allowed image width in pixels, or <see langword="null"/> if unlimited.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.MaxImageHeight">
-      <summary>Maximum allowed image height in pixels, or <see langword="null"/> if unlimited.</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.ComputeSha256">
-      <summary>Indicates whether the file's unique SHA-256 fingerprint should be computed automatically during validation (<see langword="false"/> by default).</summary>
-    </member>
-    <member name="P:FileGuard.Policies.FileValidationPolicy.BatchMode">
-      <summary>Default mode used when multiple files are uploaded together (<see cref="F:FileGuard.Abstractions.BatchValidationMode.StopOnFirstFailure"/> by default).</summary>
     </member>
     <member name="M:FileGuard.Policies.FileValidationPolicy.Create">
       <summary>Creates a new fluent builder to configure an autonomous policy.</summary>
@@ -520,6 +479,17 @@
       <summary>Gets the unique SHA-256 fingerprint computed automatically by <c>.AddFileGuard()</c> when the policy enables <c>WithSha256Hash()</c>.</summary>
       <param name="httpContext">The current HTTP context.</param>
       <param name="fieldName">Optional form field name or file name (defaults to the first file).</param>
+    </member>
+    <member name="M:FileGuard.Extensions.HttpContextExtensions.GetFileSha256Hashes(Microsoft.AspNetCore.Http.HttpContext)">
+      <summary>Gets all SHA-256 fingerprints computed automatically by <c>.AddFileGuard()</c> for the current request when the policy enables <c>WithSha256Hash()</c>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.HttpContextExtensions.GetRandomFileName(Microsoft.AspNetCore.Http.HttpContext,System.String)">
+      <summary>Gets the safe random storage file name generated automatically by <c>.AddFileGuard()</c> when the policy enables <c>WithRandomFileName()</c>.</summary>
+      <param name="httpContext">The current HTTP context.</param>
+      <param name="fieldName">Optional form field name or file name (defaults to the first file).</param>
+    </member>
+    <member name="M:FileGuard.Extensions.HttpContextExtensions.GetRandomFileNames(Microsoft.AspNetCore.Http.HttpContext)">
+      <summary>Gets all safe random storage file names generated automatically by <c>.AddFileGuard()</c> for the current request when the policy enables <c>WithRandomFileName()</c>.</summary>
     </member>
 
     <member name="T:FileGuard.Extensions.FormFileCollectionExtensions">
@@ -1008,6 +978,12 @@
     </member>
     <member name="M:FileGuard.Extensions.FormFileExtensions.SanitizeAndValidateOdpAsync(Microsoft.AspNetCore.Http.IFormFile,System.Nullable{FileGuard.Abstractions.FileSize},System.Threading.CancellationToken)">
       <summary>Asynchronously checks that the file is a real OpenDocument Presentation (.odp), automatically removes embedded macros and scripts, and returns the clean presentation.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.FormFileExtensions.ToRandomFileName(Microsoft.AspNetCore.Http.IFormFile,System.Boolean)">
+      <summary>Generates a safe random storage file name based on a <c>Guid</c> (<c>Guid.NewGuid()</c> by default, or <c>Guid.CreateVersion7()</c> when <paramref name="useGuidV7"/> is <see langword="true"/>) followed only by the sanitized final ASCII alphanumeric extension (no path or double extension).</summary>
+      <param name="file">The uploaded file from which to derive a safe storage name.</param>
+      <param name="useGuidV7">Uses time-ordered <c>Guid.CreateVersion7()</c> instead of <c>Guid.NewGuid()</c> (<see langword="false"/> by default).</param>
+      <returns>A safe random file name (e.g., <c>0193a2f14b2c7e8d9a1b2c3d4e5f6a7b.png</c>).</returns>
     </member>
 
   </members>

@@ -796,6 +796,17 @@ public static class FormFileExtensions
         return new FileValidationPolicy(ImageFormat.None, VideoFormat.None, DocumentFormat.None, maxSize, allowedAudios: formats);
     }
 
+    /// <summary>
+    /// Génère un nom de fichier aléatoire sûr prêt pour le stockage (disque, S3, Azure Blob),
+    /// basé sur un <c>Guid</c> aléatoire (<c>Guid.NewGuid()</c> par défaut, ou <c>Guid.CreateVersion7()</c> si <paramref name="useGuidV7"/> vaut <see langword="true"/>)
+    /// suivi uniquement de la dernière extension nettoyée (lettres et chiffres ASCII en minuscules, sans chemin ni double extension).
+    /// </summary>
+    /// <param name="file">Le fichier uploadé dont on souhaite dériver un nom de stockage sûr.</param>
+    /// <param name="useGuidV7">Utilise <c>Guid.CreateVersion7()</c> (ordonné chronologiquement) au lieu de <c>Guid.NewGuid()</c> (<see langword="false"/> par défaut).</param>
+    /// <returns>Un nom de fichier aléatoire sûr (ex. <c>0193a2f14b2c7e8d9a1b2c3d4e5f6a7b.png</c>).</returns>
+    public static string ToRandomFileName(this IFormFile? file, bool useGuidV7 = false)
+        => FileValidationEngine.GenerateRandomFileName(file?.FileName, useGuidV7);
+
     private static FileValidationPolicy ResolveArchivePolicy(ArchiveFormat formats, FileSize? maxSize)
     {
         if (maxSize is null)

@@ -155,6 +155,12 @@ public sealed class FileGuardOptions
         if (TryGetBool(section, "ComputeSha256", out bool computeSha256) && computeSha256)
             builder.WithSha256Hash();
 
+        if (TryGetBool(section, "GenerateRandomFileName", out bool genRandomName) && genRandomName)
+        {
+            bool useGuidV7 = TryGetBool(section, "UseGuidV7", out bool v7) && v7;
+            builder.WithRandomFileName(useGuidV7);
+        }
+
         var batchModeRaw = section["BatchMode"];
         if (string.Equals(batchModeRaw, "ValidateAll", StringComparison.OrdinalIgnoreCase))
             builder.WithBatchValidationMode(BatchValidationMode.ValidateAll);

@@ -53,6 +53,7 @@ internal static class FileSanitizer
         ReadOnlySpan<byte> data = csvBytes[offset..];
         bool atCellStart = true;
         bool inQuotes = false;
+        int chunkStart = 0;
 
         for (int i = 0; i < data.Length; i++)
         {
@@ -63,7 +64,6 @@ internal static class FileSanitizer
                 if (b == (byte)'"')
                 {
                     inQuotes = true;
-                    output.WriteByte(b);
                     // Vérifier le premier caractère significatif à l'intérieur des guillemets
                     int next = i + 1;
                     while (next < data.Length && data[next] == (byte)' ')
@@ -71,31 +71,28 @@ internal static class FileSanitizer
 
                     if (next < data.Length && IsFormulaTrigger(data[next]))
                     {
+                        output.Write(data[chunkStart..(i + 1)]);
                         output.WriteByte((byte)'\'');
+                        chunkStart = i + 1;
                     }
                     atCellStart = false;
                     continue;
                 }
 
                 if (b == (byte)' ')
-                {
-                    output.WriteByte(b);
                     continue;
-                }
 
                 if (IsFormulaTrigger(b))
                 {
+                    if (i > chunkStart)
+                        output.Write(data[chunkStart..i]);
                     output.WriteByte((byte)'\'');
+                    chunkStart = i;
                 }
 
-                atCellStart = false;
-                output.WriteByte(b);
-                if (b is (byte)',' or (byte)';' or (byte)'\n' or (byte)'\r')
-                    atCellStart = true;
+                atCellStart = b is (byte)',' or (byte)';' or (byte)'\n' or (byte)'\r';
                 continue;
             }
-
-            output.WriteByte(b);
 
             if (inQuotes)
             {
@@ -103,7 +100,7 @@ internal static class FileSanitizer
                 {
                     if (i + 1 < data.Length && data[i + 1] == (byte)'"')
                     {
-                        output.WriteByte(data[++i]); // Guillemet échappé ""
+                        i++; // Guillemet échappé ""
                     }
                     else
                     {
@@ -116,6 +113,9 @@ internal static class FileSanitizer
                 atCellStart = true;
             }
         }
+
+        if (chunkStart < data.Length)
+            output.Write(data[chunkStart..]);
 
         output.Position = 0;
         return output;
@@ -440,12 +440,11 @@ internal static class FileSanitizer
 
     private static int FindJpegEoi(ReadOnlySpan<byte> data, int startPos)
     {
-        for (int i = startPos; i < data.Length - 1; i++)
-        {
-            if (data[i] == 0xFF && data[i + 1] == 0xD9)
-                return i;
-        }
-        return -1;
+        if (startPos >= data.Length - 1)
+            return -1;
+
+        int relative = data[startPos..].IndexOf([0xFF, 0xD9]);
+        return relative < 0 ? -1 : startPos + relative;
     }
 
     /// <summary>

@@ -15,7 +15,8 @@
 5. [Sécurité avancée & Nettoyage](#sécurité-avancée--nettoyage)
 6. [Streaming réseau & Formats personnalisés](#streaming-réseau--formats-personnalisés)
 7. [Référence API & Formats](#référence-api--formats)
-8. [Performances & Benchmarks](#performances--benchmarks)
+8. [Métriques & Observabilité (OpenTelemetry / Grafana)](#métriques--observabilité-opentelemetry--grafana)
+9. [Performances & Benchmarks](#performances--benchmarks)
 
 ---
 
@@ -177,8 +178,10 @@ if (!fullBatch.IsValid)
 | **Anti-Pixel Flood** | `.WithMaxImageDimensions(w, h)` | Bloque les images déclarant une résolution géante (PNG, JPEG, GIF, BMP, WebP) avant qu'elles ne saturent la RAM. |
 | **Anti-ZIP Bomb** | `.WithArchiveLimits(entries, size)` | Limite les entrées et la taille décompressée (défaut : 5 000 entrées, 100 Mio, ratio 100:1). |
 | **Nom de fichier** *(opt-in)* | `.WithFileNameValidation(maxLen)`<br>`file.HasValidFileName()` | Bloque `..`, `/`, `\`, caractères interdits et doubles extensions exécutables (`malware.exe.png`). Désactivé par défaut. |
+| **Nom aléatoire sûr** *(opt-in)* | `.WithRandomFileName(useGuidV7)`<br>`file.ToRandomFileName(useGuidV7)`<br>`result.RandomFileName` / `httpContext.GetRandomFileName()` | Génère un nom de stockage sûr (`Guid.NewGuid()` par défaut, ou `Guid.CreateVersion7()`) en ne gardant que la dernière extension nettoyée. |
 | **Nettoyage auto** *(opt-in)* | `.WithSanitization()`<br>`file.SanitizeAndValidateAsync(...)`<br>`httpContext.GetSanitizedFile()` | Nettoie SVG (scripts/XXE), XML (XXE), CSV (formules), JPEG/PNG/WebP (EXIF/GPS/XMP) et Office/OpenDocument (macros/`.rels`). Les PDF piégés restent rejetés. |
-| **Empreinte SHA-256** *(opt-in)* | `.WithSha256Hash()`<br>`result.Sha256Hash` / `httpContext.GetFileSha256()` | Calcule automatiquement le SHA-256 du fichier pour la déduplication ou l'audit. |
+| **Empreinte SHA-256** *(opt-in)* | `.WithSha256Hash()`<br>`result.Sha256Hash` / `httpContext.GetFileSha256()` | Calcule automatiquement le SHA-256 du fichier (avec ou sans nettoyage) pour la déduplication ou l'audit. |
+| **Métriques OpenTelemetry** | `Meter("FileGuard")`<br>Compteur `fileguard.validations` | Compteur natif `.NET` ventilé par `status` (0 surcoût et 0 allocation lorsqu'aucun collecteur n'est branché). |
 | **Hook Antivirus** | `.WithCustomValidator(...)` | Exécute un scan asynchrone personnalisé (ex. ClamAV) sur le flux positionné à l'octet 0. |
 
 ```csharp
@@ -188,7 +191,9 @@ var securePolicy = FileValidationPolicy.Create()
     .MaxSize(FileSize.FromMegabytes(10))
     .WithMaxImageDimensions(4096, 4096)
     .WithFileNameValidation(maxLength: 120)
+    .WithRandomFileName(useGuidV7: true)
     .WithSanitization()
+    .WithSha256Hash()
     .WithCustomValidator(async (stream, fileName, ct) =>
     {
         bool clean = await MyAntivirusClient.ScanAsync(stream, ct);
@@ -251,14 +256,15 @@ options.AddPolicy("BackupSqlite", policy => policy
 | Cible | Méthodes principales | Description |
 | :--- | :--- | :--- |
 | **`IServiceCollection`** | `AddFileGuard(options => ...)`<br>`AddFileGuard(configurationSection, options => ...)` | Enregistre les politiques (code ou `appsettings.json`, 100 % Native AOT) et configure JSON. |
-| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile)`<br>`AddFileGuard(policyName, requireAtLeastOneFile)` | Protège automatiquement un endpoint Minimal API (et nettoie / calcule SHA-256 via `httpContext.GetSanitizedFile()` / `GetFileSha256()`). |
-| **`IFormFile` (Politiques)** | `ValidateWithPolicy` / `ValidateWithPolicyAsync`<br>`HasValidFileName(maxLength)` | Retourne `FileValidationStatus`, ou vérifie ponctuellement la sûreté du nom de fichier. |
+| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile, batchMode)`<br>`AddFileGuard(policyName, requireAtLeastOneFile, batchMode)` | Protège automatiquement un endpoint Minimal API (isolation DI native, nettoyage, SHA-256 et noms aléatoires via `HttpContext`). |
+| **`HttpContext`** | `GetSanitizedFile` / `GetSanitizedFiles`<br>`GetFileSha256` / `GetFileSha256Hashes`<br>`GetRandomFileName` / `GetRandomFileNames` | Récupère les flux nettoyés, empreintes SHA-256 et noms aléatoires produits par `.AddFileGuard()`. |
+| **`IFormFile` (Politiques)** | `ValidateWithPolicy` / `ValidateWithPolicyAsync`<br>`HasValidFileName(maxLength)`<br>`ToRandomFileName(useGuidV7)` | Retourne `FileValidationStatus`, vérifie le nom de fichier ou génère un nom aléatoire sûr prêt pour le stockage. |
 | **`IFormFile` (Catégories)** | `IsImage`, `IsVideo`, `IsDocument`, `IsAudio`, `IsArchive` *(+ `*Async`)* | Retourne `bool` pour un ou plusieurs formats `[Flags]` et une taille max optionnelle. |
 | **`IFormFile` (Unitaires)** | **Images :** `IsJpg`, `IsPng`, `IsWebp`, `IsGif`, `IsBmp`, `IsSvg`, `IsIco`, `IsHeic`, `IsAvif`, `IsTiff`<br>**Vidéos :** `IsMp4`, `IsMov`, `IsWebm`, `IsAvi`, `IsMkv`<br>**Documents :** `IsPdf`, `IsDocx`, `IsXlsx`, `IsPptx`, `IsCsv`, `IsTxt`, `IsJson`, `IsXml`, `IsRtf`, `IsOdt`, `IsOds`, `IsOdp`<br>**Audio :** `IsMp3`, `IsWav`, `IsOgg`, `IsFlac`, `IsM4a`, `IsAac`, `IsOpus`<br>**Archives :** `IsZip`, `IsGzip`, `IsTar`<br>*(toutes disponibles en `*Async`)* | Vérification directe d'un format précis avec `maxSize` optionnel. |
 | **`IFormFile` (Nettoyage)** | `SanitizeAndValidate` / `SanitizeAndValidateAsync`<br>`SanitizeAndValidateImageAsync`, `...DocumentAsync`, `...JpgAsync`, `...PngAsync`, `...SvgAsync`, `...CsvAsync`, `...XmlAsync`, `...DocxAsync`, `...XlsxAsync`, `...PptxAsync`<br>`Is*(out Stream?)` *(sync)* | Valide et nettoie automatiquement le fichier (scripts, macros, formules, EXIF/GPS) puis renvoie un flux propre. |
 | **`IEnumerable<IFormFile>`** | `ValidateAllWithPolicy` / `ValidateAllWithPolicyAsync` | Valide un lot (*fail-fast* par défaut, ou tous les fichiers avec `BatchValidationMode.ValidateAll` pour obtenir `Failures`). |
 | **`Stream`** | `ValidateWithPolicy(fileName)` / `ValidateWithPolicyAsync(fileName)`<br>`IsPngAsync`, `IsJpgAsync`, `IsWebpAsync`, `IsSvgAsync`, `IsPdfAsync`, `IsCsvAsync`, `IsZipAsync`<br>`SanitizeAndValidate*Async` | Valide (et nettoie si demandé) un flux navigable ou non-navigable, avec `Sha256Hash` optionnel. |
-| **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Builder fluide (`Allow*`, `MaxSize`, `WithMaxImageDimensions`, `WithArchiveLimits`, `WithFileNameValidation`, `WithSanitization`, `WithSha256Hash`, `WithBatchValidationMode`, `WithCustomValidator`, `Build`). |
+| **`FileValidationPolicy`** | `FileValidationPolicy.Create()` | Builder fluide (`Allow*`, `MaxSize`, `WithMaxImageDimensions`, `WithArchiveLimits`, `WithFileNameValidation`, `WithRandomFileName`, `WithSanitization`, `WithSha256Hash`, `WithBatchValidationMode`, `WithCustomValidator`, `Build`). |
 | **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Taille de fichier immuable (conversion implicite depuis `long`). |
 
 ### Codes de statut (`FileValidationStatus`)
@@ -279,6 +285,45 @@ options.AddPolicy("BackupSqlite", policy => policy
 | `UnreadableStream` | Le flux de données est fermé ou illisible. |
 | `InvalidFileName` | Nom de fichier dangereux (*Path Traversal*, caractères interdits, longueur excessive, double extension exécutable) lorsque `WithFileNameValidation` est activé. |
 | `ImageDimensionsTooLarge` | Largeur ou hauteur en pixels dépassant la limite fixée par `WithMaxImageDimensions`. |
+
+---
+
+## Métriques & Observabilité (OpenTelemetry / Grafana)
+
+`FileGuard` expose nativement un compteur `.NET` (`System.Diagnostics.Metrics.Meter`) sans aucune dépendance externe et avec **0 surcoût / 0 allocation** tant qu'aucun collecteur n'est branché :
+
+| Élément | Valeur |
+| :--- | :--- |
+| **Meter** | `FileGuard` |
+| **Compteur** | `fileguard.validations` *(exporté en `fileguard_validations_total` dans Prometheus)* |
+| **Tag** | `status` (`Valid`, `InvalidSignature`, `ZipBomb`, `DangerousContentDetected`, `FileTooLarge`, etc.) |
+
+### Brancher sur OpenTelemetry (Prometheus / Grafana / OTLP / Aspire)
+
+Dans `Program.cs`, ajoutez simplement `.AddMeter("FileGuard")` à votre configuration OpenTelemetry :
+
+```csharp
+using OpenTelemetry.Metrics;
+
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics
+        .AddMeter("FileGuard")
+        .AddPrometheusExporter() // ou .AddOtlpExporter() vers Grafana Alloy / OTel Collector / Aspire
+    );
+
+var app = builder.Build();
+app.MapPrometheusScrapingEndpoint(); // expose /metrics pour Prometheus & Grafana
+```
+
+### Exemples de requêtes PromQL pour Grafana
+
+```promql
+# Nombre de validations par seconde ventilées par statut
+sum by (status) (rate(fileguard_validations_total[5m]))
+
+# Taux de fichiers rejetés / tentatives suspectes (alerte Grafana)
+sum(rate(fileguard_validations_total{status!="Valid"}[5m]))
+```
 
 ---
 

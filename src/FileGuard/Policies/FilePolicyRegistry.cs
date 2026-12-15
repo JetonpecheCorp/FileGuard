@@ -4,6 +4,34 @@ using System.Runtime.CompilerServices;
 namespace FileGuard.Policies;
 
 /// <summary>
+/// Magasin immuable de politiques enregistré dans le conteneur DI (isole les instances <c>WebApplicationFactory</c> en tests parallèles).
+/// </summary>
+internal sealed class FilePolicyStore
+{
+    private readonly FrozenDictionary<string, FileValidationPolicy> _policies;
+    private readonly FileValidationPolicy? _defaultPolicy;
+
+    internal FilePolicyStore(
+        IDictionary<string, FileValidationPolicy> policies,
+        FileValidationPolicy? defaultPolicy = null)
+    {
+        _policies = policies.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        _defaultPolicy = defaultPolicy;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TryGetPolicy(string name, out FileValidationPolicy? policy)
+        => _policies.TryGetValue(name, out policy);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TryGetDefaultPolicy(out FileValidationPolicy? policy)
+    {
+        policy = _defaultPolicy;
+        return policy is not null;
+    }
+}
+
+/// <summary>
 /// Registre statique immuable des politiques configurées au démarrage de l'application.
 /// </summary>
 internal static class FilePolicyRegistry
