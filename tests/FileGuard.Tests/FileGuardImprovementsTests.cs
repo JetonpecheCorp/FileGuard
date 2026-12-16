@@ -12,6 +12,7 @@ using Xunit;
 
 namespace FileGuard.Tests;
 
+[Collection("FilePolicyRegistry")]
 public sealed class FileGuardImprovementsTests : IDisposable
 {
     public FileGuardImprovementsTests()
@@ -227,17 +228,17 @@ public sealed class FileGuardImprovementsTests : IDisposable
     public async Task WithRandomFileName_BuilderAndMinimalApi_GeneratesSafeNames()
     {
         var policy = FileValidationPolicy.Create()
-            .AllowImages(ImageFormat.Png)
+            .AllowImages(ImageFormat.Svg)
             .WithRandomFileName(useGuidV7: true)
             .Build();
 
-        var png = TestFileFactory.CreateValidPng("../../photo.PNG");
-        var streamResult = await png.SanitizeAndValidateAsync(policy);
+        var svg = TestFileFactory.CreateFromText("../../photo.SVG", "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle r=\"5\"/></svg>");
+        var streamResult = await svg.SanitizeAndValidateAsync(policy);
         await using var _ = streamResult.Stream;
 
         Assert.True(streamResult.IsValid);
         Assert.NotNull(streamResult.RandomFileName);
-        Assert.EndsWith(".png", streamResult.RandomFileName!, StringComparison.Ordinal);
+        Assert.EndsWith(".svg", streamResult.RandomFileName!, StringComparison.Ordinal);
         Assert.Equal('7', streamResult.RandomFileName![12]);
 
         var builder = WebApplication.CreateBuilder();

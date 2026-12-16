@@ -443,7 +443,8 @@ internal static class FileSanitizer
         if (startPos >= data.Length - 1)
             return -1;
 
-        int relative = data[startPos..].IndexOf([0xFF, 0xD9]);
+        ReadOnlySpan<byte> eoi = [0xFF, 0xD9];
+        int relative = data[startPos..].IndexOf(eoi);
         return relative < 0 ? -1 : startPos + relative;
     }
 

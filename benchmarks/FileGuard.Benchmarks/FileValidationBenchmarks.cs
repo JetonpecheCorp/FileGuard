@@ -17,16 +17,20 @@ namespace FileGuard.Benchmarks;
 public class FileValidationBenchmarks
 {
     private IFormFile _validPng = null!;
-    private IFormFile _validJpeg = null!;
+    private IFormFile _validJpegWithExif = null!;
     private IFormFile _validSvg = null!;
     private IFormFile _dirtySvg = null!;
     private IFormFile _dirtyCsv = null!;
     private IFormFile _validXlsx = null!;
+    private IFormFile _macroDocx = null!;
+    private IFormFile _flateJsPdf = null!;
     private IFormFile _spoofedExeAsPng = null!;
     private IFormFile _customSqlite = null!;
 
-    private FileValidationPolicy _pixelFloodPolicy = null!;
-    private FileValidationPolicy _fileNamePolicy = null!;
+    private FileValidationPolicy _pngHardenedPolicy = null!;
+    private FileValidationPolicy _pngAuditPolicy = null!;
+    private FileValidationPolicy _pdfPolicy = null!;
+    private FileValidationPolicy _docxPolicy = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -47,14 +51,26 @@ public class FileValidationBenchmarks
                 .MaxSize(FileSize.FromMegabytes(50)));
         });
 
-        _pixelFloodPolicy = FileValidationPolicy.Create()
+        _pngHardenedPolicy = FileValidationPolicy.Create()
             .AllowImages(ImageFormat.Png)
             .WithMaxImageDimensions(4096, 4096)
+            .WithFileNameValidation()
             .Build();
 
-        _fileNamePolicy = FileValidationPolicy.Create()
+        _pngAuditPolicy = FileValidationPolicy.Create()
             .AllowImages(ImageFormat.Png)
-            .WithFileNameValidation()
+            .WithSha256Hash()
+            .WithRandomFileName(useGuidV7: true)
+            .Build();
+
+        _pdfPolicy = FileValidationPolicy.Create()
+            .AllowDocuments(DocumentFormat.Pdf)
+            .MaxSize(FileSize.FromMegabytes(10))
+            .Build();
+
+        _docxPolicy = FileValidationPolicy.Create()
+            .AllowDocuments(DocumentFormat.Docx)
+            .MaxSize(FileSize.FromMegabytes(10))
             .Build();
 
         // 1. PNG valide avec en-tête IHDR 800x600 (8 Ko)
@@ -67,11 +83,19 @@ public class FileValidationBenchmarks
         BinaryPrimitives.WriteInt32BigEndian(pngBytes.AsSpan(20, 4), 600);
         _validPng = CreateFormFile("avatar.png", pngBytes);
 
-        // 2. JPEG valide avec marqueur EOI FF D9 (16 Ko)
-        byte[] jpgHeader = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
-        byte[] jpgTrailer = [0xFF, 0xD9];
-        byte[] jpgBytes = [.. jpgHeader, .. new byte[16384], .. jpgTrailer];
-        _validJpeg = CreateFormFile("photo.jpg", jpgBytes);
+        // 2. JPEG valide avec segment APP1 EXIF/GPS + SOS + marqueur EOI FF D9 (~16 Ko)
+        byte[] app1Payload = "Exif\0\0GPS_LAT_48_8566_LON_2_3522"u8.ToArray();
+        int app1Len = app1Payload.Length + 2;
+        byte[] jpgWithExif =
+        [
+            0xFF, 0xD8, // SOI
+            0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, // APP0 JFIF
+            0xFF, 0xE1, (byte)(app1Len >> 8), (byte)(app1Len & 0xFF), .. app1Payload, // APP1 EXIF
+            0xFF, 0xDA, 0x00, 0x04, 0x00, 0x00, // SOS
+            .. new byte[16384],
+            0xFF, 0xD9 // EOI
+        ];
+        _validJpegWithExif = CreateFormFile("photo.jpg", jpgWithExif);
 
         // 3. SVG propre (~4 Ko)
         var sb = new StringBuilder("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">");
@@ -89,23 +113,54 @@ public class FileValidationBenchmarks
             "Name,Amount,Formula\nAlice,100,=1+1\nBob,200,+CMD\nCharlie,300,Normal\n"u8.ToArray());
 
         // 6. XLSX OpenXML valide
-        using var ms = new MemoryStream();
-        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        using (var ms = new MemoryStream())
         {
-            WriteEntry(archive, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"></Types>"u8);
-            WriteEntry(archive, "xl/workbook.xml", "<workbook></workbook>"u8);
-            WriteEntry(archive, "xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>"u8);
+            using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                WriteEntry(archive, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"></Types>"u8);
+                WriteEntry(archive, "xl/workbook.xml", "<workbook></workbook>"u8);
+                WriteEntry(archive, "xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>"u8);
+            }
+            _validXlsx = CreateFormFile("report.xlsx", ms.ToArray());
         }
-        _validXlsx = CreateFormFile("report.xlsx", ms.ToArray());
 
-        // 7. Exécutable Windows (MZ) renommé en .png
+        // 7. DOCX contenant une macro VBA cachée (rejet anti-macro)
+        using (var ms = new MemoryStream())
+        {
+            using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                WriteEntry(archive, "[Content_Types].xml", "<Types/>"u8);
+                WriteEntry(archive, "word/document.xml", "<w:document/>"u8);
+                WriteEntry(archive, "word/vbaProject.bin", "MZ_VBA_PAYLOAD"u8);
+            }
+            _macroDocx = CreateFormFile("macro.docx", ms.ToArray());
+        }
+
+        // 8. PDF avec JavaScript caché dans un flux compressé /FlateDecode
+        using (var compressed = new MemoryStream())
+        {
+            using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+            {
+                zlib.Write("1 0 obj << /OpenAction << /S /JavaScript /JS (alert(1)) >> >> endobj"u8);
+            }
+
+            byte[] header = "%PDF-1.7\n1 0 obj << /Filter /FlateDecode >>\nstream\n"u8.ToArray();
+            byte[] footer = "\nendstream\nendobj\n%%EOF"u8.ToArray();
+            _flateJsPdf = CreateFormFile("trapped.pdf", [.. header, .. compressed.ToArray(), .. footer]);
+        }
+
+        // 9. Exécutable Windows (MZ) renommé en .png
         byte[] exeBytes = [0x4D, 0x5A, 0x90, 0x00, .. new byte[1024]];
         _spoofedExeAsPng = CreateFormFile("malware.png", exeBytes);
 
-        // 8. Format personnalisé SQLite
+        // 10. Format personnalisé SQLite
         byte[] sqliteBytes = [.. "SQLite format 3\0"u8, .. new byte[1024]];
         _customSqlite = CreateFormFile("backup.sqlite", sqliteBytes);
     }
+
+    // =========================================================================
+    // 1. VITESSE PURE & ZÉRO ALLOCATION
+    // =========================================================================
 
     [Benchmark(Baseline = true)]
     public bool IsPng_Direct()
@@ -116,24 +171,36 @@ public class FileValidationBenchmarks
         => _validPng.HasValidFileName();
 
     [Benchmark]
-    public FileValidationStatus ValidatePolicy_SpoofedExeAsPng_FastReject()
-        => _spoofedExeAsPng.ValidateWithPolicy("Avatar");
+    public string ToRandomFileName_GuidV7_Stackalloc()
+        => _validPng.ToRandomFileName(useGuidV7: true);
 
     [Benchmark]
     public FileValidationStatus ValidatePolicy_CustomFormat_Precompiled()
         => _customSqlite.ValidateWithPolicy("CustomSqlite");
 
     [Benchmark]
-    public FileValidationStatus ValidatePolicy_Png_WithPixelFloodAndFileName()
-    {
-        var s1 = _validPng.ValidateWithPolicy(_pixelFloodPolicy);
-        var s2 = _validPng.ValidateWithPolicy(_fileNamePolicy);
-        return s1 == FileValidationStatus.Valid ? s2 : s1;
-    }
+    public FileValidationStatus ValidatePolicy_Png_PixelFloodAndFileName()
+        => _validPng.ValidateWithPolicy(_pngHardenedPolicy);
 
     [Benchmark]
     public FileValidationStatus ValidatePolicy_Jpeg_WithTrailerCheck()
-        => _validJpeg.ValidateWithPolicy("Avatar");
+        => _validJpegWithExif.ValidateWithPolicy("Avatar");
+
+    // =========================================================================
+    // 2. PROTECTION ACTIVE (REJET D'ATTAQUES & SCAN PROFOND)
+    // =========================================================================
+
+    [Benchmark]
+    public FileValidationStatus Reject_SpoofedExeAsPng_FastReject()
+        => _spoofedExeAsPng.ValidateWithPolicy("Avatar");
+
+    [Benchmark]
+    public FileValidationStatus Reject_Pdf_FlateCompressedJs()
+        => _flateJsPdf.ValidateWithPolicy(_pdfPolicy);
+
+    [Benchmark]
+    public FileValidationStatus Reject_Docx_HiddenVbaMacro()
+        => _macroDocx.ValidateWithPolicy(_docxPolicy);
 
     [Benchmark]
     public FileValidationStatus ValidatePolicy_Svg_SimdXssScan()
@@ -143,8 +210,12 @@ public class FileValidationBenchmarks
     public FileValidationStatus ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck()
         => _validXlsx.ValidateWithPolicy("Spreadsheet");
 
+    // =========================================================================
+    // 3. NETTOYAGE AUTOMATIQUE & AUDIT (SANITIZATION + SHA-256)
+    // =========================================================================
+
     [Benchmark]
-    public bool Sanitize_DirtyCsv_Sync()
+    public bool Sanitize_DirtyCsv_BulkCopy()
     {
         if (_dirtyCsv.IsCsv(out var clean))
         {
@@ -155,7 +226,18 @@ public class FileValidationBenchmarks
     }
 
     [Benchmark]
-    public bool Sanitize_DirtySvg_Sync()
+    public bool Sanitize_Jpeg_StripExifGps_ZeroReencode()
+    {
+        if (_validJpegWithExif.IsJpg(out var clean))
+        {
+            clean!.Dispose();
+            return true;
+        }
+        return false;
+    }
+
+    [Benchmark]
+    public bool Sanitize_DirtySvg_FullXmlRebuild()
     {
         if (_dirtySvg.IsSvg(out var clean))
         {
@@ -163,6 +245,14 @@ public class FileValidationBenchmarks
             return true;
         }
         return false;
+    }
+
+    [Benchmark]
+    public string? Validate_Png_WithSha256AndRandomName()
+    {
+        var result = _validPng.SanitizeAndValidate(_pngAuditPolicy);
+        result.Stream.Dispose();
+        return result.Sha256Hash;
     }
 
     private static IFormFile CreateFormFile(string fileName, byte[] data)

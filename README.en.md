@@ -340,22 +340,27 @@ Measurements recorded with **BenchmarkDotNet** on **.NET 10**:
 
 | Benchmark | Mean | Allocated | Interpretation |
 | :--- | ---: | ---: | :--- |
-| `HasValidFileName_Simd` | **23.62 ns** | **0 B** | SIMD-accelerated file name validation (zero allocation). |
-| `IsPng_Direct` | **71.00 ns** | **64 B** *(0 B FileGuard)* | Instant validation on the stack (`stackalloc`). |
-| `ValidatePolicy_SpoofedExeAsPng_FastReject` | **75.94 ns** | **64 B** *(0 B FileGuard)* | Immediate rejection of a disguised executable from its first bytes. |
-| `ValidatePolicy_CustomFormat_Precompiled` | **101.97 ns** | **64 B** *(0 B FileGuard)* | Precompiled custom format (`FrozenDictionary` + `Span<char>`). |
-| `ValidatePolicy_Jpeg_WithTrailerCheck` | **106.27 ns** | **64 B** *(0 B FileGuard)* | Header check + `FF D9` trailer marker verification. |
-| `ValidatePolicy_Png_WithPixelFloodAndFileName` | **169.54 ns** | **128 B** *(0 B FileGuard)* | Image dimensions check (`WithMaxImageDimensions`) + file name check (2 calls). |
-| `Sanitize_DirtyCsv_Sync` | **434.98 ns** | **256 B** | Full neutralization of dangerous CSV formulas. |
-| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1,335.42 ns** | **6,392 B** | Full ZIP central directory inspection, anti-ZIP bomb, and anti-macro/external link check. |
-| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **1,633.65 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS (`on*=`) and anti-XXE scan. |
-| `Sanitize_DirtySvg_Sync` | **2,781.32 ns** | **19,696 B** | Full XML reconstruction stripping `<script>`, `on*=`, and XXE. |
+| `HasValidFileName_Simd` | **22.29 ns** | **0 B** | SIMD-accelerated file name validation (zero allocation). |
+| `IsPng_Direct` | **63.00 ns** | **64 B** *(0 B FileGuard)* | Instant validation on the stack (`stackalloc`). |
+| `Reject_SpoofedExeAsPng_FastReject` | **67.80 ns** | **64 B** *(0 B FileGuard)* | Immediate rejection of a disguised executable from its first bytes. |
+| `ValidatePolicy_Png_PixelFloodAndFileName` | **81.97 ns** | **64 B** *(0 B FileGuard)* | Combined max dimensions (`WithMaxImageDimensions`) + file name check. |
+| `ValidatePolicy_CustomFormat_Precompiled` | **83.47 ns** | **64 B** *(0 B FileGuard)* | Precompiled custom format (`FrozenDictionary` + `Span<char>`). |
+| `ValidatePolicy_Jpeg_WithTrailerCheck` | **90.37 ns** | **64 B** *(0 B FileGuard)* | Header check + `FF D9` trailer marker verification. |
+| `ToRandomFileName_GuidV7_Stackalloc` | **104.49 ns** | **96 B** | Safe random name (`Guid.CreateVersion7` + extension) in a single `string` allocation. |
+| `Sanitize_DirtyCsv_BulkCopy` | **357.45 ns** | **256 B** | Full neutralization of dangerous CSV formulas via bulk slice copies. |
+| `ValidatePolicy_Svg_SimdXssScan` (4 KB) | **1,075.89 ns** | **64 B** *(0 B FileGuard)* | Full SIMD-accelerated anti-XSS (`on*=`) and anti-XXE scan. |
+| `Reject_Docx_HiddenVbaMacro` | **1,158.12 ns** | **6,400 B** | Detects and rejects a hidden VBA macro (`vbaProject.bin`) inside a `.docx`. |
+| `Reject_Pdf_FlateCompressedJs` | **1,225.65 ns** | **752 B** | Decompresses `/FlateDecode` stream and rejects obfuscated PDF JavaScript. |
+| `ValidatePolicy_Xlsx_OpenXmlAndZipBombCheck` | **1,320.72 ns** | **6,392 B** | Full ZIP central directory inspection, anti-ZIP bomb, and anti-macro/external link check. |
+| `Sanitize_Jpeg_StripExifGps_ZeroReencode` (16 KB) | **1,719.48 ns** | **16,592 B** | Strips EXIF/GPS metadata without re-encoding pixels (output stream included). |
+| `Sanitize_DirtySvg_FullXmlRebuild` | **2,834.69 ns** | **19,696 B** | Full XML reconstruction stripping `<script>`, `on*=`, and XXE. |
+| `Validate_Png_WithSha256AndRandomName` (8 KB) | **5,692.19 ns** | **8,376 B** | Validation + full SHA-256 hashing + `Guid v7` random name generation. |
 
 ### How to read these numbers simply
 
-* **Imperceptible to your users:** 1 millisecond equals 1,000,000 nanoseconds. Even the heaviest operation (rebuilding and cleaning a malicious SVG in `2,781 ns`) takes **less than 0.003 milliseconds** — over **10,000 times faster** than the blink of an eye.
+* **Imperceptible to your users:** 1 millisecond equals 1,000,000 nanoseconds. Even the heaviest operation (validating an 8 KB PNG, computing its SHA-256 hash, and generating its random name in `5,692 ns`) takes **less than 0.006 milliseconds** — over **15,000 times faster** than the blink of an eye.
 * **Zero pressure on server memory:** whenever you see **`0 B`** (or `64 B`, which comes solely from ASP.NET Core), `FileGuard` leaves zero garbage behind in RAM. Even under thousands of uploads per second, your server stays fast and responsive.
-* **Bad files are stopped immediately:** a fake `.png` hiding an executable (`.exe`) is rejected in **`75.94 ns`**, without even reading the rest of the file.
+* **Bad files are stopped immediately:** a fake `.png` hiding an executable (`.exe`) is rejected in **`67.80 ns`**, and a PDF with compressed JavaScript (`/FlateDecode`) is blocked in **`1.2 µs`**.
 
 ### Conclusion
 
