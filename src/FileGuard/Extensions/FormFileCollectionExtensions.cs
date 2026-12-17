@@ -106,6 +106,9 @@ public static class FormFileCollectionExtensions
             if (list.Count == 0)
                 return new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null);
 
+            if (ExceedsBatchLimits(list, policy))
+                return new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, 0, null);
+
             for (int i = 0; i < list.Count; i++)
             {
                 var file = list[i];
@@ -130,8 +133,19 @@ public static class FormFileCollectionExtensions
         }
 
         int index = 0;
+        long totalBytes = 0;
         foreach (var file in files)
         {
+            if (policy.MaxBatchFiles.HasValue && index + 1 > policy.MaxBatchFiles.Value)
+                return new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, index, file?.FileName);
+
+            if (policy.MaxBatchTotalSize.HasValue && file is not null)
+            {
+                totalBytes += file.Length;
+                if (totalBytes > policy.MaxBatchTotalSize.Value.Bytes)
+                    return new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, index, file.FileName);
+            }
+
             var status = FileValidationEngine.Validate(file, policy);
             if (status != FileValidationStatus.Valid)
             {
@@ -178,6 +192,9 @@ public static class FormFileCollectionExtensions
             if (list.Count == 0)
                 return new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null);
 
+            if (ExceedsBatchLimits(list, policy))
+                return new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, 0, null);
+
             for (int i = 0; i < list.Count; i++)
             {
                 var file = list[i];
@@ -202,8 +219,19 @@ public static class FormFileCollectionExtensions
         }
 
         int index = 0;
+        long totalBytes = 0;
         foreach (var file in files)
         {
+            if (policy.MaxBatchFiles.HasValue && index + 1 > policy.MaxBatchFiles.Value)
+                return new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, index, file?.FileName);
+
+            if (policy.MaxBatchTotalSize.HasValue && file is not null)
+            {
+                totalBytes += file.Length;
+                if (totalBytes > policy.MaxBatchTotalSize.Value.Bytes)
+                    return new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, index, file.FileName);
+            }
+
             var status = await FileValidationEngine.ValidateAsync(file, policy, cancellationToken);
             if (status != FileValidationStatus.Valid)
             {
@@ -236,4 +264,28 @@ public static class FormFileCollectionExtensions
         FileValidationPolicy policy,
         CancellationToken cancellationToken)
         => files.ValidateAllWithPolicyAsync(policy, null, cancellationToken);
+
+    internal static bool ExceedsBatchLimits(IReadOnlyList<IFormFile> files, FileValidationPolicy policy)
+    {
+        if (policy.MaxBatchFiles.HasValue && files.Count > policy.MaxBatchFiles.Value)
+            return true;
+
+        if (policy.MaxBatchTotalSize.HasValue)
+        {
+            long maxBytes = policy.MaxBatchTotalSize.Value.Bytes;
+            long total = 0;
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (f is not null)
+                {
+                    total += f.Length;
+                    if (total > maxBytes)
+                        return true;
+                }
+            }
+        }
+
+        return false;
+    }
 }

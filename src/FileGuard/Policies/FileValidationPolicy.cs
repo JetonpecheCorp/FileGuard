@@ -29,6 +29,8 @@ public sealed class FileValidationPolicy
     internal bool GenerateRandomFileName { get; }
     internal bool UseGuidV7 { get; }
     internal BatchValidationMode BatchMode { get; }
+    internal int? MaxBatchFiles { get; }
+    internal FileSize? MaxBatchTotalSize { get; }
     internal IReadOnlyList<CustomFormatRule> CustomRules { get; }
     internal FrozenDictionary<string, FormatDefinition>? CompiledCustomFormats { get; }
 
@@ -51,7 +53,9 @@ public sealed class FileValidationPolicy
         bool computeSha256 = false,
         BatchValidationMode batchMode = BatchValidationMode.StopOnFirstFailure,
         bool generateRandomFileName = false,
-        bool useGuidV7 = false)
+        bool useGuidV7 = false,
+        int? maxBatchFiles = null,
+        FileSize? maxBatchTotalSize = null)
     {
         AllowedImages = allowedImages;
         AllowedVideos = allowedVideos;
@@ -71,6 +75,8 @@ public sealed class FileValidationPolicy
         GenerateRandomFileName = generateRandomFileName;
         UseGuidV7 = useGuidV7;
         BatchMode = batchMode;
+        MaxBatchFiles = maxBatchFiles;
+        MaxBatchTotalSize = maxBatchTotalSize;
         CustomRules = customRules ?? [];
         CompiledCustomFormats = CustomRules.Count > 0 ? CompileCustomFormats(CustomRules) : null;
     }

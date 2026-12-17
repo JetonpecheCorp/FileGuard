@@ -165,6 +165,16 @@ public sealed class FileGuardOptions
         if (string.Equals(batchModeRaw, "ValidateAll", StringComparison.OrdinalIgnoreCase))
             builder.WithBatchValidationMode(BatchValidationMode.ValidateAll);
 
+        int? maxBatchFiles = TryGetInt(section, "MaxBatchFiles", out int batchFiles) && batchFiles > 0 ? batchFiles : null;
+        FileSize? maxBatchTotal = null;
+        if (TryGetLong(section, "MaxBatchTotalSizeBytes", out long batchBytes) && batchBytes > 0)
+            maxBatchTotal = FileSize.FromBytes(batchBytes);
+        else if (TryGetLong(section, "MaxBatchTotalSizeMegabytes", out long batchMb) && batchMb > 0)
+            maxBatchTotal = FileSize.FromMegabytes(batchMb);
+
+        if (maxBatchFiles.HasValue || maxBatchTotal.HasValue)
+            builder.WithBatchLimits(maxBatchFiles, maxBatchTotal);
+
         return builder.Build();
     }
 

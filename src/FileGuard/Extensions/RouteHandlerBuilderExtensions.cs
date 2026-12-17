@@ -97,6 +97,12 @@ public static class RouteHandlerBuilderExtensions
                 : null;
         }
 
+        if (FormFileCollectionExtensions.ExceedsBatchLimits(form.Files, policy))
+        {
+            var limitResult = new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, 0, null);
+            return Results.Json(limitResult, FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
         var effectiveBatchMode = batchMode ?? policy.BatchMode;
 
         if (policy.SanitizeContent)

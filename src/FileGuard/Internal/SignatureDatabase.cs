@@ -22,7 +22,9 @@ internal enum InspectionKind
     OpenDocumentOdp = 13,
     ArchiveZip = 14,
     Png = 15,
-    Webp = 16
+    Webp = 16,
+    ArchiveGzip = 17,
+    ArchiveTar = 18
 }
 
 internal readonly struct MagicSignature(byte[] pattern, int offset = 0, byte[]? mask = null)
@@ -342,13 +344,13 @@ internal static class SignatureDatabase
 
     private static readonly FormatDefinition GzipDef = new()
     {
-        Kind = InspectionKind.BinarySignatureOnly,
+        Kind = InspectionKind.ArchiveGzip,
         Signatures = [new MagicSignature([0x1F, 0x8B])]
     };
 
     private static readonly FormatDefinition TarDef = new()
     {
-        Kind = InspectionKind.BinarySignatureOnly,
+        Kind = InspectionKind.ArchiveTar,
         RequiredHeaderSize = 264,
         Signatures = [new MagicSignature("ustar"u8.ToArray(), offset: 257)]
     };

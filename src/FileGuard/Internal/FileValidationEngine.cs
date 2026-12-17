@@ -15,7 +15,8 @@ internal static class FileValidationEngine
 
     public static FileValidationStatus Validate(IFormFile? file, FileValidationPolicy policy)
     {
-        return FileGuardMetrics.Record(ValidateCore(file, policy));
+        long startTs = FileGuardMetrics.StartTimestamp();
+        return FileGuardMetrics.Record(ValidateCore(file, policy), startTs);
     }
 
     private static FileValidationStatus ValidateCore(IFormFile? file, FileValidationPolicy policy)
@@ -56,12 +57,13 @@ internal static class FileValidationEngine
         FileValidationPolicy policy,
         CancellationToken cancellationToken = default)
     {
+        long startTs = FileGuardMetrics.StartTimestamp();
         var task = ValidateCoreAsync(file, policy, cancellationToken);
-        return FileGuardMetrics.IsEnabled ? AwaitAndRecordStatusAsync(task) : task;
+        return FileGuardMetrics.IsEnabled ? AwaitAndRecordStatusAsync(task, startTs) : task;
     }
 
-    private static async ValueTask<FileValidationStatus> AwaitAndRecordStatusAsync(ValueTask<FileValidationStatus> task)
-        => FileGuardMetrics.Record(await task);
+    private static async ValueTask<FileValidationStatus> AwaitAndRecordStatusAsync(ValueTask<FileValidationStatus> task, long startTs)
+        => FileGuardMetrics.Record(await task, startTs);
 
     private static async ValueTask<FileValidationStatus> ValidateCoreAsync(
         IFormFile? file,
@@ -108,11 +110,12 @@ internal static class FileValidationEngine
         string fileName,
         FileValidationPolicy policy)
     {
+        long startTs = FileGuardMetrics.StartTimestamp();
         var result = ValidateStreamCore(stream, fileName, policy);
         if (result.IsValid && policy.GenerateRandomFileName && result.RandomFileName is null)
             result = result with { RandomFileName = GenerateRandomFileName(fileName, policy.UseGuidV7) };
 
-        return FileGuardMetrics.Record(result);
+        return FileGuardMetrics.Record(result, startTs);
     }
 
     private static StreamValidationResult ValidateStreamCore(
@@ -175,22 +178,24 @@ internal static class FileValidationEngine
         FileValidationPolicy policy,
         CancellationToken cancellationToken = default)
     {
+        long startTs = FileGuardMetrics.StartTimestamp();
         var task = ValidateStreamCoreAsync(stream, fileName, policy, cancellationToken);
         return (FileGuardMetrics.IsEnabled || policy.GenerateRandomFileName)
-            ? AwaitAndFinalizeStreamAsync(task, fileName, policy)
+            ? AwaitAndFinalizeStreamAsync(task, fileName, policy, startTs)
             : task;
     }
 
     private static async ValueTask<StreamValidationResult> AwaitAndFinalizeStreamAsync(
         ValueTask<StreamValidationResult> task,
         string? fileName,
-        FileValidationPolicy policy)
+        FileValidationPolicy policy,
+        long startTs)
     {
         var result = await task;
         if (result.IsValid && policy.GenerateRandomFileName && result.RandomFileName is null)
             result = result with { RandomFileName = GenerateRandomFileName(fileName, policy.UseGuidV7) };
 
-        return FileGuardMetrics.Record(result);
+        return FileGuardMetrics.Record(result, startTs);
     }
 
     private static async ValueTask<StreamValidationResult> ValidateStreamCoreAsync(
@@ -252,11 +257,12 @@ internal static class FileValidationEngine
 
     public static StreamValidationResult ValidateAndSanitize(IFormFile? file, FileValidationPolicy policy)
     {
+        long startTs = FileGuardMetrics.StartTimestamp();
         var result = ValidateAndSanitizeCore(file, policy);
         if (result.IsValid && policy.GenerateRandomFileName && result.RandomFileName is null)
             result = result with { RandomFileName = GenerateRandomFileName(file?.FileName, policy.UseGuidV7) };
 
-        return FileGuardMetrics.Record(result);
+        return FileGuardMetrics.Record(result, startTs);
     }
 
     private static StreamValidationResult ValidateAndSanitizeCore(IFormFile? file, FileValidationPolicy policy)
@@ -283,9 +289,10 @@ internal static class FileValidationEngine
         FileValidationPolicy policy,
         CancellationToken cancellationToken = default)
     {
+        long startTs = FileGuardMetrics.StartTimestamp();
         var task = ValidateAndSanitizeCoreAsync(file, policy, cancellationToken);
         return (FileGuardMetrics.IsEnabled || policy.GenerateRandomFileName)
-            ? AwaitAndFinalizeStreamAsync(task, file?.FileName, policy)
+            ? AwaitAndFinalizeStreamAsync(task, file?.FileName, policy, startTs)
             : task;
     }
 
@@ -515,12 +522,12 @@ internal static class FileValidationEngine
         or InspectionKind.Json or InspectionKind.Pdf or InspectionKind.Jpeg
         or InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx
         or InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp
-        or InspectionKind.ArchiveZip;
+        or InspectionKind.ArchiveZip or InspectionKind.ArchiveGzip or InspectionKind.ArchiveTar;
 
     private static bool IsArchiveContainer(InspectionKind kind) => kind is
         InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx
         or InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp
-        or InspectionKind.ArchiveZip;
+        or InspectionKind.ArchiveZip or InspectionKind.ArchiveGzip or InspectionKind.ArchiveTar;
 
     private static bool IsSanitizableKind(InspectionKind kind) => kind is
         InspectionKind.Csv or InspectionKind.Svg or InspectionKind.Xml
@@ -874,6 +881,27 @@ internal static class FileValidationEngine
                 var dimStatus = CheckImageDimensions(headerBuffer[..headerRead], policy);
                 if (dimStatus != FileValidationStatus.Valid)
                     return dimStatus;
+
+                // TIFF / AVIF / HEIC peuvent stocker leurs dimensions au-delà des 64 premiers octets
+                if ((policy.MaxImageWidth.HasValue || policy.MaxImageHeight.HasValue)
+                    && stream.CanSeek && headerRead < fileLength
+                    && IsExtendedDimensionHeader(headerBuffer[..headerRead]))
+                {
+                    int scanLen = (int)Math.Min(65536, fileLength);
+                    stream.Position = 0;
+                    byte[] scanRented = ArrayPool<byte>.Shared.Rent(scanLen);
+                    try
+                    {
+                        int scanRead = ReadExactAtMost(stream, scanRented.AsSpan(0, scanLen));
+                        var extDimStatus = CheckImageDimensions(scanRented.AsSpan(0, scanRead), policy);
+                        if (extDimStatus != FileValidationStatus.Valid)
+                            return extDimStatus;
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(scanRented);
+                    }
+                }
             }
         }
         finally
@@ -990,6 +1018,26 @@ internal static class FileValidationEngine
                 var dimStatus = CheckImageDimensions(headerRented.AsSpan(0, headerRead), policy);
                 if (dimStatus != FileValidationStatus.Valid)
                     return dimStatus;
+
+                if ((policy.MaxImageWidth.HasValue || policy.MaxImageHeight.HasValue)
+                    && stream.CanSeek && headerRead < fileLength
+                    && IsExtendedDimensionHeader(headerRented.AsSpan(0, headerRead)))
+                {
+                    int scanLen = (int)Math.Min(65536, fileLength);
+                    stream.Position = 0;
+                    byte[] scanRented = ArrayPool<byte>.Shared.Rent(scanLen);
+                    try
+                    {
+                        int scanRead = await ReadExactAtMostAsync(stream, scanRented.AsMemory(0, scanLen), cancellationToken);
+                        var extDimStatus = CheckImageDimensions(scanRented.AsSpan(0, scanRead), policy);
+                        if (extDimStatus != FileValidationStatus.Valid)
+                            return extDimStatus;
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(scanRented);
+                    }
+                }
             }
         }
         finally
@@ -1221,6 +1269,18 @@ internal static class FileValidationEngine
         }
 
         return FileValidationStatus.Valid;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsExtendedDimensionHeader(ReadOnlySpan<byte> header)
+    {
+        if (header.Length < 8)
+            return false;
+
+        // TIFF (II*\0 ou MM\0*) ou ISO Base Media (AVIF / HEIC : ftyp à l'offset 4)
+        return (header[0] == 0x49 && header[1] == 0x49 && header[2] == 0x2A && header[3] == 0x00)
+            || (header[0] == 0x4D && header[1] == 0x4D && header[2] == 0x00 && header[3] == 0x2A)
+            || header.Slice(4, 4).SequenceEqual("ftyp"u8);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

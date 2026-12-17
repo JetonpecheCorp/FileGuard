@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Buffers.Binary;
+using System.Formats.Tar;
 using System.IO.Compression;
 using FileGuard.Abstractions;
 
@@ -23,11 +25,20 @@ internal static class ContainerInspector
         int effectiveMaxEntries = maxEntries ?? DefaultMaxEntries;
         long effectiveMaxUncompressed = maxTotalUncompressedBytes ?? DefaultMaxTotalUncompressedBytes;
 
+        if (kind == InspectionKind.ArchiveGzip)
+            return ValidateGzipArchive(stream, effectiveMaxUncompressed);
+
+        if (kind == InspectionKind.ArchiveTar)
+            return ValidateTarArchive(stream, effectiveMaxEntries, effectiveMaxUncompressed);
+
         bool isOffice = kind is InspectionKind.OfficeDocx or InspectionKind.OfficeXlsx or InspectionKind.OfficePptx;
         bool isOpenDocument = kind is InspectionKind.OpenDocumentOdt or InspectionKind.OpenDocumentOds or InspectionKind.OpenDocumentOdp;
 
         try
         {
+            if (IsZipEncrypted(stream))
+                return FileValidationStatus.EncryptedFileNotAllowed;
+
             stream.Position = 0;
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
 
@@ -296,5 +307,187 @@ internal static class ContainerInspector
         }
 
         return -1;
+    }
+
+    /// <summary>
+    /// Vérifie si le fichier ZIP contient au moins une entrée chiffrée (bit 0 du General Purpose Bit Flag
+    /// dans un Local File Header <c>PK\x03\x04</c> ou Central Directory Header <c>PK\x01\x02</c>).
+    /// </summary>
+    private static bool IsZipEncrypted(Stream stream)
+    {
+        if (!stream.CanSeek || stream.Length < 10)
+            return false;
+
+        // Vérification rapide du premier Local File Header (offset 6 = general purpose bit flag)
+        stream.Position = 0;
+        Span<byte> header = stackalloc byte[10];
+        if (stream.Read(header) >= 8
+            && header[0] == 0x50 && header[1] == 0x4B && header[2] == 0x03 && header[3] == 0x04
+            && (header[6] & 0x01) != 0)
+        {
+            return true;
+        }
+
+        // Vérification du Central Directory via l'EOCD (End of Central Directory, dans les 65 Ko finaux)
+        int tailLen = (int)Math.Min(stream.Length, 65_557);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(tailLen);
+        try
+        {
+            stream.Position = stream.Length - tailLen;
+            int read = 0;
+            while (read < tailLen)
+            {
+                int n = stream.Read(rented, read, tailLen - read);
+                if (n <= 0) break;
+                read += n;
+            }
+
+            ReadOnlySpan<byte> tail = rented.AsSpan(0, read);
+            ReadOnlySpan<byte> eocdSig = [0x50, 0x4B, 0x05, 0x06];
+            int eocdIdx = tail.LastIndexOf(eocdSig);
+            if (eocdIdx < 0 || eocdIdx + 22 > tail.Length)
+                return false;
+
+            uint cdSize = BinaryPrimitives.ReadUInt32LittleEndian(tail.Slice(eocdIdx + 12, 4));
+            uint cdOffset = BinaryPrimitives.ReadUInt32LittleEndian(tail.Slice(eocdIdx + 16, 4));
+            if (cdSize == 0 || cdSize > 16 * 1_048_576 || (long)cdOffset + cdSize > stream.Length)
+                return false;
+
+            byte[] cdBuf = ArrayPool<byte>.Shared.Rent((int)cdSize);
+            try
+            {
+                stream.Position = cdOffset;
+                int cdRead = 0;
+                while (cdRead < (int)cdSize)
+                {
+                    int n = stream.Read(cdBuf, cdRead, (int)cdSize - cdRead);
+                    if (n <= 0) break;
+                    cdRead += n;
+                }
+
+                ReadOnlySpan<byte> cd = cdBuf.AsSpan(0, cdRead);
+                int pos = 0;
+                while (pos + 46 <= cd.Length)
+                {
+                    if (cd[pos] != 0x50 || cd[pos + 1] != 0x4B || cd[pos + 2] != 0x01 || cd[pos + 3] != 0x02)
+                        break;
+
+                    // Offset 8 dans le Central Directory File Header = General Purpose Bit Flag
+                    if ((cd[pos + 8] & 0x01) != 0)
+                        return true;
+
+                    ushort nameLen = BinaryPrimitives.ReadUInt16LittleEndian(cd.Slice(pos + 28, 2));
+                    ushort extraLen = BinaryPrimitives.ReadUInt16LittleEndian(cd.Slice(pos + 30, 2));
+                    ushort commentLen = BinaryPrimitives.ReadUInt16LittleEndian(cd.Slice(pos + 32, 2));
+                    pos += 46 + nameLen + extraLen + commentLen;
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(cdBuf);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Inspecte un fichier GZIP en streaming borné pour bloquer les bombes de décompression (GZIP bomb)
+    /// et les flux corrompus.
+    /// </summary>
+    private static FileValidationStatus ValidateGzipArchive(Stream stream, long maxTotalUncompressedBytes)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
+        try
+        {
+            long compressedLength = stream.CanSeek ? stream.Length : 0;
+            if (stream.CanSeek)
+                stream.Position = 0;
+
+            using var gzip = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
+            long totalUncompressed = 0;
+            int read;
+
+            while ((read = gzip.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                totalUncompressed += read;
+                if (totalUncompressed > maxTotalUncompressedBytes)
+                    return FileValidationStatus.ZipBomb;
+
+                if (compressedLength > 0 && totalUncompressed >= MinSizeForRatioCheck
+                    && (double)totalUncompressed / compressedLength > MaxCompressionRatio)
+                {
+                    return FileValidationStatus.ZipBomb;
+                }
+            }
+
+            return FileValidationStatus.Valid;
+        }
+        catch
+        {
+            return FileValidationStatus.InvalidContentStructure;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>
+    /// Inspecte une archive TAR via <see cref="TarReader"/> natif pour bloquer le Path Traversal,
+    /// les chemins absolus, les liens symboliques/durs dangereux et les archives surdimensionnées.
+    /// </summary>
+    private static FileValidationStatus ValidateTarArchive(
+        Stream stream,
+        int maxEntries,
+        long maxTotalUncompressedBytes)
+    {
+        try
+        {
+            if (stream.CanSeek)
+                stream.Position = 0;
+
+            using var reader = new TarReader(stream, leaveOpen: true);
+            int entryCount = 0;
+            long totalUncompressed = 0;
+
+            TarEntry? entry;
+            while ((entry = reader.GetNextEntry(copyData: false)) is not null)
+            {
+                entryCount++;
+                if (entryCount > maxEntries)
+                    return FileValidationStatus.ZipBomb;
+
+                if (IsPathTraversalEntry(entry.Name))
+                    return FileValidationStatus.InvalidContentStructure;
+
+                if (entry.EntryType is TarEntryType.SymbolicLink or TarEntryType.HardLink)
+                {
+                    if (!string.IsNullOrEmpty(entry.LinkName) && IsPathTraversalEntry(entry.LinkName))
+                        return FileValidationStatus.InvalidContentStructure;
+                }
+
+                if (entry.Length < 0)
+                    return FileValidationStatus.InvalidContentStructure;
+
+                totalUncompressed = checked(totalUncompressed + entry.Length);
+                if (totalUncompressed > maxTotalUncompressedBytes)
+                    return FileValidationStatus.ZipBomb;
+            }
+
+            return FileValidationStatus.Valid;
+        }
+        catch (OverflowException)
+        {
+            return FileValidationStatus.ZipBomb;
+        }
+        catch
+        {
+            return FileValidationStatus.InvalidContentStructure;
+        }
     }
 }

@@ -27,6 +27,8 @@ public sealed class FilePolicyBuilder
     private bool _generateRandomFileName;
     private bool _useGuidV7;
     private BatchValidationMode _batchMode = BatchValidationMode.StopOnFirstFailure;
+    private int? _maxBatchFiles;
+    private FileSize? _maxBatchTotalSize;
     private List<CustomFormatRule>? _customRules;
 
     /// <summary>
@@ -217,6 +219,29 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
+    /// Définit les limites globales lors d'un envoi de plusieurs fichiers en même temps
+    /// (nombre maximal de fichiers et/ou taille totale cumulée maximale du lot).
+    /// </summary>
+    /// <param name="maxFiles">Nombre maximal de fichiers autorisés dans un même lot (optionnel).</param>
+    /// <param name="maxTotalSize">Taille totale cumulée maximale autorisée pour le lot (optionnel).</param>
+    public FilePolicyBuilder WithBatchLimits(int? maxFiles = null, FileSize? maxTotalSize = null)
+    {
+        if (maxFiles.HasValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFiles.Value);
+            _maxBatchFiles = maxFiles.Value;
+        }
+
+        if (maxTotalSize.HasValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxTotalSize.Value.Bytes);
+            _maxBatchTotalSize = maxTotalSize.Value;
+        }
+
+        return this;
+    }
+
+    /// <summary>
     /// Construit l'instance immuable de la politique de validation.
     /// </summary>
     public FileValidationPolicy Build()
@@ -240,6 +265,8 @@ public sealed class FilePolicyBuilder
             _computeSha256,
             _batchMode,
             _generateRandomFileName,
-            _useGuidV7);
+            _useGuidV7,
+            _maxBatchFiles,
+            _maxBatchTotalSize);
     }
 }

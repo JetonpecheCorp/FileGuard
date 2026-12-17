@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using FileGuard.Abstractions;
@@ -324,7 +325,90 @@ internal static class SecurityScanner
             }
         }
 
+        // TIFF : Little-endian ("II*\0") ou Big-endian ("MM\0*") -> tags IFD 0x0100 (Width) et 0x0101 (Height)
+        if (data.Length >= 16 && ((data[0] == 0x49 && data[1] == 0x49 && data[2] == 0x2A && data[3] == 0x00)
+            || (data[0] == 0x4D && data[1] == 0x4D && data[2] == 0x00 && data[3] == 0x2A)))
+        {
+            return TryReadTiffDimensions(data, isLittleEndian: data[0] == 0x49, out width, out height);
+        }
+
+        // AVIF / HEIC (ISO Base Media "ftyp") : box "ispe" (Image Spatial Extents) -> 4 version/flags + 4 width BE + 4 height BE
+        if (data.Length >= 24 && data.Slice(4, 4).SequenceEqual("ftyp"u8))
+        {
+            int ispeIdx = data.IndexOf("ispe"u8);
+            if (ispeIdx >= 4 && ispeIdx + 16 <= data.Length)
+            {
+                uint w = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(ispeIdx + 8, 4));
+                uint h = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(ispeIdx + 12, 4));
+                if (w > 0 && h > 0 && w <= int.MaxValue && h <= int.MaxValue)
+                {
+                    width = (int)w;
+                    height = (int)h;
+                    return true;
+                }
+            }
+        }
+
         return false;
+    }
+
+    private static bool TryReadTiffDimensions(ReadOnlySpan<byte> data, bool isLittleEndian, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+
+        uint ifdOffset = isLittleEndian
+            ? BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(4, 4))
+            : BinaryPrimitives.ReadUInt32BigEndian(data.Slice(4, 4));
+
+        if (ifdOffset > (uint)(data.Length - 2))
+            return false;
+
+        int pos = (int)ifdOffset;
+        ushort entryCount = isLittleEndian
+            ? BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(pos, 2))
+            : BinaryPrimitives.ReadUInt16BigEndian(data.Slice(pos, 2));
+
+        pos += 2;
+        int maxEntries = Math.Min((int)entryCount, 64);
+
+        for (int i = 0; i < maxEntries && pos + 12 <= data.Length; i++, pos += 12)
+        {
+            ushort tag = isLittleEndian
+                ? BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(pos, 2))
+                : BinaryPrimitives.ReadUInt16BigEndian(data.Slice(pos, 2));
+
+            if (tag is not (0x0100 or 0x0101))
+                continue;
+
+            ushort type = isLittleEndian
+                ? BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(pos + 2, 2))
+                : BinaryPrimitives.ReadUInt16BigEndian(data.Slice(pos + 2, 2));
+
+            uint value = type switch
+            {
+                3 => isLittleEndian
+                    ? BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(pos + 8, 2))
+                    : BinaryPrimitives.ReadUInt16BigEndian(data.Slice(pos + 8, 2)),
+                4 => isLittleEndian
+                    ? BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(pos + 8, 4))
+                    : BinaryPrimitives.ReadUInt32BigEndian(data.Slice(pos + 8, 4)),
+                _ => 0
+            };
+
+            if (value == 0 || value > int.MaxValue)
+                return false;
+
+            if (tag == 0x0100)
+                width = (int)value;
+            else
+                height = (int)value;
+
+            if (width > 0 && height > 0)
+                return true;
+        }
+
+        return width > 0 && height > 0;
     }
 
     /// <summary>
@@ -356,14 +440,15 @@ internal static class SecurityScanner
             return FileValidationStatus.InvalidContentStructure;
 
         // 2. Scan haute vitesse sur les '/' (avec décodage des échappements #XX)
-        if (ContainsPdfDangerousToken(pdfBytes))
-            return FileValidationStatus.DangerousContentDetected;
+        var tokenStatus = ScanPdfTokens(pdfBytes);
+        if (tokenStatus != FileValidationStatus.Valid)
+            return tokenStatus;
 
         // 3. Inspection des flux compressés (/FlateDecode) pour détecter du JS obfusqué
         return ScanCompressedPdfStreams(pdfBytes);
     }
 
-    private static bool ContainsPdfDangerousToken(ReadOnlySpan<byte> pdfBytes)
+    private static FileValidationStatus ScanPdfTokens(ReadOnlySpan<byte> pdfBytes)
     {
         Span<byte> decodedName = stackalloc byte[16];
         ReadOnlySpan<byte> remaining = pdfBytes;
@@ -378,7 +463,7 @@ internal static class SecurityScanner
             if (!tokenStart.IsEmpty)
             {
                 byte first = tokenStart[0];
-                // Fast-path : seuls ces octets peuvent démarrer un mot-clé dangereux (ou un échappement #XX)
+                // Fast-path : seuls ces octets peuvent démarrer un mot-clé dangereux/chiffré (ou un échappement #XX)
                 if (first is (byte)'J' or (byte)'O' or (byte)'A' or (byte)'L' or (byte)'R' or (byte)'E' or (byte)'S' or (byte)'#')
                 {
                     int prefixLen = Math.Min(16, tokenStart.Length);
@@ -387,12 +472,15 @@ internal static class SecurityScanner
                     if (prefix.Contains((byte)'#'))
                     {
                         int decodedLen = DecodePdfNamePrefix(tokenStart, decodedName);
-                        if (StartsWithPdfDangerousToken(decodedName[..decodedLen]))
-                            return true;
+                        var status = ClassifyPdfToken(decodedName[..decodedLen]);
+                        if (status != FileValidationStatus.Valid)
+                            return status;
                     }
-                    else if (StartsWithPdfDangerousToken(prefix))
+                    else
                     {
-                        return true;
+                        var status = ClassifyPdfToken(prefix);
+                        if (status != FileValidationStatus.Valid)
+                            return status;
                     }
                 }
             }
@@ -400,7 +488,18 @@ internal static class SecurityScanner
             remaining = tokenStart;
         }
 
-        return false;
+        return FileValidationStatus.Valid;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static FileValidationStatus ClassifyPdfToken(ReadOnlySpan<byte> candidate)
+    {
+        if (candidate.StartsWith("Encrypt"u8) && IsPdfDelimiter(candidate, 7))
+            return FileValidationStatus.EncryptedFileNotAllowed;
+
+        return StartsWithPdfDangerousToken(candidate)
+            ? FileValidationStatus.DangerousContentDetected
+            : FileValidationStatus.Valid;
     }
 
     private static int DecodePdfNamePrefix(ReadOnlySpan<byte> span, Span<byte> destination)
@@ -455,9 +554,13 @@ internal static class SecurityScanner
             // Vérifier que 'stream' est suivi d'un saut de ligne (\r\n ou \n)
             int dataStart;
             if (afterKeyword + 1 < pdfBytes.Length && pdfBytes[afterKeyword] == (byte)'\r' && pdfBytes[afterKeyword + 1] == (byte)'\n')
+            {
                 dataStart = afterKeyword + 2;
+            }
             else if (afterKeyword < pdfBytes.Length && pdfBytes[afterKeyword] == (byte)'\n')
+            {
                 dataStart = afterKeyword + 1;
+            }
             else
             {
                 searchOffset = afterKeyword;
@@ -526,8 +629,9 @@ internal static class SecurityScanner
 
             if (msOut.TryGetBuffer(out var seg) && seg.Array is not null)
             {
-                if (ContainsPdfDangerousToken(seg.Array.AsSpan(seg.Offset, seg.Count)))
-                    return FileValidationStatus.DangerousContentDetected;
+                var tokenStatus = ScanPdfTokens(seg.Array.AsSpan(seg.Offset, seg.Count));
+                if (tokenStatus != FileValidationStatus.Valid)
+                    return tokenStatus;
             }
         }
         catch
