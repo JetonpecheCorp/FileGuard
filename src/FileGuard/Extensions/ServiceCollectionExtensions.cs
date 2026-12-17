@@ -11,8 +11,7 @@ namespace FileGuard.Extensions;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Configure et fige les politiques de validation de fichiers pour l'application,
-    /// et enregistre le contexte de sérialisation JSON compatible Native AOT.
+    /// Enregistre vos règles de sécurité de fichiers au démarrage de l'application.
     /// </summary>
     public static IServiceCollection AddFileGuard(
         this IServiceCollection services,
@@ -24,8 +23,8 @@ public static class ServiceCollectionExtensions
         var options = new FileGuardOptions();
         configure(options);
 
-        FilePolicyRegistry.Initialize(options.Policies, options.DefaultPolicy);
-        services.AddSingleton(new FilePolicyStore(options.Policies, options.DefaultPolicy));
+        FilePolicyRegistry.Initialize(options.Policies, options.DefaultPolicy, options.ProblemDetailsEnabled);
+        services.AddSingleton(new FilePolicyStore(options.Policies, options.DefaultPolicy, options.ProblemDetailsEnabled));
 
         services.ConfigureHttpJsonOptions(jsonOptions => jsonOptions.SerializerOptions.TypeInfoResolverChain.Insert(0, FileGuardJsonContext.Default));
 
@@ -33,12 +32,12 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Charge les politiques de validation depuis une section de configuration (ex. <c>appsettings.json</c>)
-    /// sans réflexion (100 % Native AOT), avec possibilité de les compléter par code.
+    /// Charge vos règles de sécurité de fichiers depuis votre fichier de configuration (ex. <c>appsettings.json</c>),
+    /// avec la possibilité de les compléter par code.
     /// </summary>
-    /// <param name="services">La collection de services ASP.NET Core.</param>
-    /// <param name="configurationSection">La section de configuration FileGuard.</param>
-    /// <param name="configure">Action optionnelle permettant d'ajouter ou surcharger des politiques par code.</param>
+    /// <param name="services">Les services de votre application.</param>
+    /// <param name="configurationSection">La section de configuration contenant vos règles.</param>
+    /// <param name="configure">Optionnel : permet d'ajouter ou modifier des règles par code.</param>
     public static IServiceCollection AddFileGuard(
         this IServiceCollection services,
         IConfigurationSection configurationSection,

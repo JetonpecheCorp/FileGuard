@@ -430,6 +430,28 @@ internal static class SecurityScanner
     }
 
     /// <summary>
+    /// Vérifie qu'un fichier PNG ne contient pas de données polyglottes non nulles après le chunk IEND.
+    /// </summary>
+    public static FileValidationStatus ValidatePngTrailer(ReadOnlySpan<byte> tailBytes)
+    {
+        int iendIdx = tailBytes.LastIndexOf("IEND"u8);
+        if (iendIdx < 0)
+            return FileValidationStatus.Valid;
+
+        int afterIend = iendIdx + 8; // 4 octets "IEND" + 4 octets CRC32
+        if (afterIend >= tailBytes.Length)
+            return FileValidationStatus.Valid;
+
+        for (int i = afterIend; i < tailBytes.Length; i++)
+        {
+            if (tailBytes[i] != 0x00)
+                return FileValidationStatus.InvalidContentStructure;
+        }
+
+        return FileValidationStatus.Valid;
+    }
+
+    /// <summary>
     /// Vérifie le marqueur %%EOF en fin de PDF et scanne l'intégralité du flux (y compris les noms hex-échappés et flux FlateDecode).
     /// </summary>
     public static FileValidationStatus ValidatePdfContent(ReadOnlySpan<byte> pdfBytes)

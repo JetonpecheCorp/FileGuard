@@ -13,66 +13,78 @@ namespace FileGuard.Extensions;
 public static class RouteHandlerBuilderExtensions
 {
     /// <summary>
-    /// Ajoute un filtre d'endpoint validant automatiquement les fichiers de la requête selon la politique par défaut configurée via <c>AddDefaultPolicy</c>.
+    /// Protège automatiquement cette route en vérifiant les fichiers envoyés avec la règle par défaut.
     /// </summary>
-    /// <param name="builder">Le constructeur de route Minimal API.</param>
-    /// <param name="requireAtLeastOneFile">Indique si la requête doit contenir au moins un fichier (true par défaut).</param>
-    /// <param name="batchMode">Mode de validation lorsque plusieurs fichiers sont envoyés (arrêt au premier échec par défaut, ou validation complète).</param>
+    /// <param name="builder">La route à protéger.</param>
+    /// <param name="requireAtLeastOneFile">Indique si au moins un fichier doit être envoyé (<see langword="true"/> par défaut).</param>
+    /// <param name="batchMode">Détermine si la vérification s'arrête au premier fichier invalide ou vérifie tout le lot.</param>
+    /// <param name="useProblemDetails">Active ou désactive le format d'erreur standard ASP.NET Core (ProblemDetails) sur cette route.</param>
     public static RouteHandlerBuilder AddFileGuard(
         this RouteHandlerBuilder builder,
         bool requireAtLeastOneFile = true,
-        BatchValidationMode? batchMode = null)
+        BatchValidationMode? batchMode = null,
+        bool? useProblemDetails = null)
     {
         return builder.AddEndpointFilter(async (context, next) =>
         {
-            if (!TryResolveDefaultPolicy(context.HttpContext, out var policy) || policy is null)
+            if (!TryResolveDefaultPolicy(context.HttpContext, out var policy, out bool defaultProblemDetails) || policy is null)
                 return Results.Problem("FileGuard default policy is not configured.", statusCode: StatusCodes.Status500InternalServerError);
 
-            var errorResult = await ValidateRequestFilesAsync(context.HttpContext, policy, requireAtLeastOneFile, batchMode);
+            var errorResult = await ValidateRequestFilesAsync(context.HttpContext, policy, requireAtLeastOneFile, batchMode, useProblemDetails ?? defaultProblemDetails);
             return errorResult ?? await next(context);
         });
     }
 
     /// <summary>
-    /// Ajoute un filtre d'endpoint validant automatiquement les fichiers de la requête selon une politique nommée enregistrée via <c>AddFileGuard</c>.
+    /// Protège automatiquement cette route en vérifiant les fichiers envoyés avec une règle nommée.
     /// </summary>
-    /// <param name="builder">Le constructeur de route Minimal API.</param>
-    /// <param name="policyName">Le nom de la politique de validation à appliquer.</param>
-    /// <param name="requireAtLeastOneFile">Indique si la requête doit contenir au moins un fichier (true par défaut).</param>
-    /// <param name="batchMode">Mode de validation lorsque plusieurs fichiers sont envoyés (utilise le mode de la politique par défaut).</param>
+    /// <param name="builder">La route à protéger.</param>
+    /// <param name="policyName">Le nom de la règle de sécurité à appliquer.</param>
+    /// <param name="requireAtLeastOneFile">Indique si au moins un fichier doit être envoyé (<see langword="true"/> par défaut).</param>
+    /// <param name="batchMode">Détermine si la vérification s'arrête au premier fichier invalide ou vérifie tout le lot.</param>
+    /// <param name="useProblemDetails">Active ou désactive le format d'erreur standard ASP.NET Core (ProblemDetails) sur cette route.</param>
     public static RouteHandlerBuilder AddFileGuard(
         this RouteHandlerBuilder builder,
         string policyName,
         bool requireAtLeastOneFile = true,
-        BatchValidationMode? batchMode = null)
+        BatchValidationMode? batchMode = null,
+        bool? useProblemDetails = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(policyName);
 
         return builder.AddEndpointFilter(async (context, next) =>
         {
-            if (!TryResolvePolicy(context.HttpContext, policyName, out var policy) || policy is null)
+            if (!TryResolvePolicy(context.HttpContext, policyName, out var policy, out bool defaultProblemDetails) || policy is null)
                 return Results.Problem($"FileGuard policy '{policyName}' was not found.", statusCode: StatusCodes.Status500InternalServerError);
 
-            var errorResult = await ValidateRequestFilesAsync(context.HttpContext, policy, requireAtLeastOneFile, batchMode);
+            var errorResult = await ValidateRequestFilesAsync(context.HttpContext, policy, requireAtLeastOneFile, batchMode, useProblemDetails ?? defaultProblemDetails);
             return errorResult ?? await next(context);
         });
     }
 
-    private static bool TryResolveDefaultPolicy(HttpContext httpContext, out FileValidationPolicy? policy)
+    private static bool TryResolveDefaultPolicy(HttpContext httpContext, out FileValidationPolicy? policy, out bool useProblemDetails)
     {
         var store = httpContext.RequestServices?.GetService<FilePolicyStore>();
         if (store is not null)
+        {
+            useProblemDetails = store.UseProblemDetails;
             return store.TryGetDefaultPolicy(out policy);
+        }
 
+        useProblemDetails = FilePolicyRegistry.UseProblemDetails;
         return FilePolicyRegistry.TryGetDefaultPolicy(out policy);
     }
 
-    private static bool TryResolvePolicy(HttpContext httpContext, string policyName, out FileValidationPolicy? policy)
+    private static bool TryResolvePolicy(HttpContext httpContext, string policyName, out FileValidationPolicy? policy, out bool useProblemDetails)
     {
         var store = httpContext.RequestServices?.GetService<FilePolicyStore>();
         if (store is not null)
+        {
+            useProblemDetails = store.UseProblemDetails;
             return store.TryGetPolicy(policyName, out policy);
+        }
 
+        useProblemDetails = FilePolicyRegistry.UseProblemDetails;
         return FilePolicyRegistry.TryGetPolicy(policyName, out policy);
     }
 
@@ -80,12 +92,13 @@ public static class RouteHandlerBuilderExtensions
         HttpContext httpContext,
         FileValidationPolicy policy,
         bool requireAtLeastOneFile,
-        BatchValidationMode? batchMode)
+        BatchValidationMode? batchMode,
+        bool useProblemDetails)
     {
         if (!httpContext.Request.HasFormContentType)
         {
             return requireAtLeastOneFile
-                ? Results.Json(new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null), FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status400BadRequest)
+                ? BuildErrorResult(new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null), StatusCodes.Status400BadRequest, useProblemDetails)
                 : null;
         }
 
@@ -93,14 +106,14 @@ public static class RouteHandlerBuilderExtensions
         if (form.Files.Count == 0)
         {
             return requireAtLeastOneFile
-                ? Results.Json(new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null), FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status400BadRequest)
+                ? BuildErrorResult(new BatchValidationResult(FileValidationStatus.EmptyFile, 0, null), StatusCodes.Status400BadRequest, useProblemDetails)
                 : null;
         }
 
         if (FormFileCollectionExtensions.ExceedsBatchLimits(form.Files, policy))
         {
             var limitResult = new BatchValidationResult(FileValidationStatus.BatchLimitExceeded, 0, null);
-            return Results.Json(limitResult, FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status413PayloadTooLarge);
+            return BuildErrorResult(limitResult, StatusCodes.Status413PayloadTooLarge, useProblemDetails);
         }
 
         var effectiveBatchMode = batchMode ?? policy.BatchMode;
@@ -129,8 +142,10 @@ public static class RouteHandlerBuilderExtensions
 
                         var failed = new BatchValidationResult(result.Status, i, file.FileName);
                         return result.Status == FileValidationStatus.FileTooLarge
-                            ? Results.StatusCode(StatusCodes.Status413PayloadTooLarge)
-                            : Results.Json(failed, FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status400BadRequest);
+                            ? (useProblemDetails
+                                ? BuildErrorResult(failed, StatusCodes.Status413PayloadTooLarge, useProblemDetails: true)
+                                : Results.StatusCode(StatusCodes.Status413PayloadTooLarge))
+                            : BuildErrorResult(failed, StatusCodes.Status400BadRequest, useProblemDetails);
                     }
 
                     failures ??= [];
@@ -156,7 +171,7 @@ public static class RouteHandlerBuilderExtensions
 
                 var first = failures[0];
                 var batchFailure = new BatchValidationResult(first.Status, first.FileIndex, first.FileName, failures);
-                return Results.Json(batchFailure, FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status400BadRequest);
+                return BuildErrorResult(batchFailure, StatusCodes.Status400BadRequest, useProblemDetails);
             }
 
             httpContext.Items[HttpContextExtensions.SanitizedFilesKey] = sanitizedFiles;
@@ -172,8 +187,10 @@ public static class RouteHandlerBuilderExtensions
         if (!batchResult.IsValid)
         {
             return batchResult.Status == FileValidationStatus.FileTooLarge && batchResult.Failures is null
-                ? Results.StatusCode(StatusCodes.Status413PayloadTooLarge)
-                : Results.Json(batchResult, FileGuardJsonContext.Default.BatchValidationResult, statusCode: StatusCodes.Status400BadRequest);
+                ? (useProblemDetails
+                    ? BuildErrorResult(batchResult, StatusCodes.Status413PayloadTooLarge, useProblemDetails: true)
+                    : Results.StatusCode(StatusCodes.Status413PayloadTooLarge))
+                : BuildErrorResult(batchResult, StatusCodes.Status400BadRequest, useProblemDetails);
         }
 
         if (policy.ComputeSha256 || policy.GenerateRandomFileName)
@@ -232,5 +249,37 @@ public static class RouteHandlerBuilderExtensions
         }
 
         return indexed;
+    }
+
+    private static IResult BuildErrorResult(BatchValidationResult result, int statusCode, bool useProblemDetails)
+    {
+        if (!useProblemDetails)
+            return Results.Json(result, FileGuardJsonContext.Default.BatchValidationResult, statusCode: statusCode);
+
+        string type = statusCode == StatusCodes.Status413PayloadTooLarge
+            ? "https://tools.ietf.org/html/rfc9110#section-15.5.14"
+            : "https://tools.ietf.org/html/rfc9110#section-15.5.1";
+
+        string title = statusCode == StatusCodes.Status413PayloadTooLarge
+            ? "Payload Too Large"
+            : "File validation failed";
+
+        string detail = $"File rejected with status '{result.Status}'.";
+
+        var problem = new FileGuardProblemDetails(
+            Type: type,
+            Title: title,
+            Status: statusCode,
+            Detail: detail,
+            ErrorCode: result.Status,
+            FailedFileIndex: result.FailedFileIndex,
+            FailedFileName: result.FailedFileName,
+            Failures: result.Failures);
+
+        return Results.Json(
+            problem,
+            FileGuardJsonContext.Default.FileGuardProblemDetails,
+            contentType: "application/problem+json",
+            statusCode: statusCode);
     }
 }

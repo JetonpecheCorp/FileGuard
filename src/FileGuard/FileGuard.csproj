@@ -17,7 +17,7 @@
     <PackageId>FileGuard</PackageId>
     <Version>1.0.0</Version>
     <Authors>Jetonpeche</Authors>
-    <Description>High-performance, zero-allocation, Native AOT-compatible uploaded file validation for ASP.NET Core (.NET 10+): magic bytes, audio/video/image/document verification, OpenXML &amp; anti-ZIP bomb, anti-XSS SVG, anti-XXE XML, anti-JS PDF, CSV formula injection protection, and non-seekable stream support.</Description>
+    <Description>High-performance, zero-allocation, 100% Native AOT-compatible file upload validation &amp; sanitization for ASP.NET Core Minimal APIs (.NET 10+): magic bytes, OpenXML/OpenDocument, anti-ZIP/GZIP/TAR bomb &amp; Zip/Tar Slip, anti-XSS SVG, anti-XXE XML, anti-JS/FlateDecode PDF, anti-pixel flood, encrypted file blocking, auto-sanitization (EXIF/macros/scripts/CSV), RFC 7807 ProblemDetails, presets, and OpenTelemetry metrics.</Description>
     <PackageTags>aspnet;aspnetcore;file-upload;validation;security;magic-bytes;native-aot;zero-allocation;minimal-api</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageIcon>icon.png</PackageIcon>

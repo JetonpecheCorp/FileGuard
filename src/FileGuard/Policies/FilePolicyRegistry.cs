@@ -10,13 +10,16 @@ internal sealed class FilePolicyStore
 {
     private readonly FrozenDictionary<string, FileValidationPolicy> _policies;
     private readonly FileValidationPolicy? _defaultPolicy;
+    internal bool UseProblemDetails { get; }
 
     internal FilePolicyStore(
         IDictionary<string, FileValidationPolicy> policies,
-        FileValidationPolicy? defaultPolicy = null)
+        FileValidationPolicy? defaultPolicy = null,
+        bool useProblemDetails = false)
     {
         _policies = policies.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         _defaultPolicy = defaultPolicy;
+        UseProblemDetails = useProblemDetails;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -40,13 +43,16 @@ internal static class FilePolicyRegistry
         FrozenDictionary<string, FileValidationPolicy>.Empty;
 
     private static FileValidationPolicy? _defaultPolicy;
+    internal static bool UseProblemDetails { get; private set; }
 
     internal static void Initialize(
         IDictionary<string, FileValidationPolicy> policies,
-        FileValidationPolicy? defaultPolicy = null)
+        FileValidationPolicy? defaultPolicy = null,
+        bool useProblemDetails = false)
     {
         _policies = policies.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         _defaultPolicy = defaultPolicy;
+        UseProblemDetails = useProblemDetails;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -69,5 +75,6 @@ internal static class FilePolicyRegistry
     {
         _policies = FrozenDictionary<string, FileValidationPolicy>.Empty;
         _defaultPolicy = null;
+        UseProblemDetails = false;
     }
 }

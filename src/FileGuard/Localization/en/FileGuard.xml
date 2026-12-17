@@ -224,10 +224,10 @@
       <summary>The image width or height in pixels exceeds the allowed limit.</summary>
     </member>
     <member name="F:FileGuard.Abstractions.FileValidationStatus.EncryptedFileNotAllowed">
-      <summary>The file is encrypted or password-protected (ZIP or PDF), preventing security inspection.</summary>
+      <summary>The file is password-protected or encrypted and cannot be checked.</summary>
     </member>
     <member name="F:FileGuard.Abstractions.FileValidationStatus.BatchLimitExceeded">
-      <summary>The upload batch exceeds the maximum number of files or maximum combined size allowed.</summary>
+      <summary>The upload contains too many files or exceeds the total allowed size.</summary>
     </member>
 
     <member name="T:FileGuard.Abstractions.BatchValidationResult">
@@ -352,6 +352,10 @@
     <member name="T:FileGuard.Policies.FileGuardOptions">
       <summary>Global configuration options for file validation policies.</summary>
     </member>
+    <member name="M:FileGuard.Policies.FileGuardOptions.UseProblemDetails(System.Boolean)">
+      <summary>Enables standard ASP.NET Core error responses (ProblemDetails) for all routes protected by <c>.AddFileGuard()</c>.</summary>
+      <param name="enabled"><see langword="true"/> to return standard ProblemDetails error responses.</param>
+    </member>
     <member name="M:FileGuard.Policies.FileGuardOptions.AddDefaultPolicy(System.Action{FileGuard.Policies.FilePolicyBuilder})">
       <summary>Defines the default validation policy used when <c>ValidateWithPolicy()</c> is called without a policy name.</summary>
     </member>
@@ -422,13 +426,13 @@
       <param name="mode">The batch validation mode to apply.</param>
     </member>
     <member name="M:FileGuard.Policies.FilePolicyBuilder.WithRandomFileName(System.Boolean)">
-      <summary>Enables automatic generation of a safe random storage file name (<c>Guid.NewGuid()</c> by default, or <c>Guid.CreateVersion7()</c> when <paramref name="useGuidV7"/> is <see langword="true"/>), available via <see cref="P:FileGuard.Abstractions.StreamValidationResult.RandomFileName"/> and <c>HttpContext.GetRandomFileName()</c>.</summary>
-      <param name="useGuidV7">Uses time-ordered <c>Guid.CreateVersion7()</c> instead of <c>Guid.NewGuid()</c> (<see langword="false"/> by default).</param>
+      <summary>Automatically generates a safe random file name ready to save, available via <see cref="P:FileGuard.Abstractions.StreamValidationResult.RandomFileName"/> and <c>HttpContext.GetRandomFileName()</c>.</summary>
+      <param name="useGuidV7"><see langword="true"/> to generate a date-sortable ID (GUID v7), or <see langword="false"/> for a standard random ID (default).</param>
     </member>
     <member name="M:FileGuard.Policies.FilePolicyBuilder.WithBatchLimits(System.Nullable{System.Int32},System.Nullable{FileGuard.Abstractions.FileSize})">
-      <summary>Sets global limits for multi-file upload batches (maximum file count and/or maximum combined size).</summary>
-      <param name="maxFiles">Maximum number of files allowed in a single batch (optional).</param>
-      <param name="maxTotalSize">Maximum combined size allowed for the batch (optional).</param>
+      <summary>Limits the number of files and/or total size allowed when uploading multiple files at once.</summary>
+      <param name="maxFiles">Maximum number of files allowed in a single upload (optional).</param>
+      <param name="maxTotalSize">Maximum combined size for all uploaded files (optional).</param>
     </member>
     <member name="M:FileGuard.Policies.FilePolicyBuilder.Build">
       <summary>Builds the immutable validation policy instance.</summary>
@@ -445,16 +449,19 @@
       <summary>Ready-to-use validation policies combining security best practices for common scenarios.</summary>
     </member>
     <member name="M:FileGuard.Policies.FileGuardPresets.WebImages">
-      <summary>Common web images (JPG, PNG, WebP, AVIF, GIF) up to 5 MB, max 4096x4096 px, with file name validation and automatic EXIF/GPS metadata removal.</summary>
+      <summary>Ready-to-use rule for web images (JPG, PNG, WebP, AVIF, GIF) up to 5 MB, with file name checks, pixel size limits, and automatic removal of hidden photo details (GPS, camera info).</summary>
     </member>
     <member name="M:FileGuard.Policies.FileGuardPresets.StrictAvatars">
-      <summary>Strict avatars (JPG, PNG, WebP, AVIF) up to 2 MB, max 2048x2048 px, with file name validation, EXIF/GPS sanitization, and GUID v7 random file name generation.</summary>
+      <summary>Ready-to-use rule for profile pictures (JPG, PNG, WebP, AVIF) up to 2 MB, with automatic removal of hidden details and safe random renaming.</summary>
     </member>
     <member name="M:FileGuard.Policies.FileGuardPresets.OfficeDocuments">
-      <summary>Office and OpenDocument files (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, CSV) up to 25 MB, with file name validation and automatic cleaning of macros, external links, and CSV formulas.</summary>
+      <summary>Ready-to-use rule for office documents (PDF, Word, Excel, PowerPoint, LibreOffice, CSV) up to 25 MB, with automatic removal of macros, suspicious links, and dangerous formulas.</summary>
+    </member>
+    <member name="M:FileGuard.Policies.FileGuardPresets.Spreadsheets">
+      <summary>Ready-to-use rule for spreadsheet imports (CSV and Excel .xlsx) up to 25 MB, with file name checks and automatic cleaning of dangerous formulas, macros, and suspicious links.</summary>
     </member>
     <member name="M:FileGuard.Policies.FileGuardPresets.MediaUploads">
-      <summary>Media uploads (web images, audio, and MP4/MOV/WebM videos) up to 100 MB, with strict file name validation.</summary>
+      <summary>Ready-to-use rule for media files (images, audio, and video) up to 100 MB, with file name checks.</summary>
     </member>
 
     <!-- =================================================================== -->
@@ -465,30 +472,32 @@
       <summary>Extension methods for registering FileGuard in the dependency injection container.</summary>
     </member>
     <member name="M:FileGuard.Extensions.ServiceCollectionExtensions.AddFileGuard(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.Action{FileGuard.Policies.FileGuardOptions})">
-      <summary>Configures and freezes file validation policies for the application, and registers the Native AOT-compatible JSON serialization context.</summary>
+      <summary>Registers your file security rules at application startup.</summary>
     </member>
     <member name="M:FileGuard.Extensions.ServiceCollectionExtensions.AddFileGuard(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfigurationSection,System.Action{FileGuard.Policies.FileGuardOptions})">
-      <summary>Loads validation policies from a configuration section (e.g., <c>appsettings.json</c>) without reflection (100% Native AOT), with optional code overrides.</summary>
-      <param name="services">The ASP.NET Core service collection.</param>
-      <param name="configurationSection">The FileGuard configuration section.</param>
-      <param name="configure">Optional action to add or override policies in code.</param>
+      <summary>Loads your file security rules from your configuration file (e.g., <c>appsettings.json</c>), with optional code overrides.</summary>
+      <param name="services">Your application's services.</param>
+      <param name="configurationSection">The configuration section containing your rules.</param>
+      <param name="configure">Optional: add or adjust rules in code.</param>
     </member>
 
     <member name="T:FileGuard.Extensions.RouteHandlerBuilderExtensions">
-      <summary>Extension methods for automatically protecting ASP.NET Core Minimal API endpoints.</summary>
+      <summary>Methods to automatically protect ASP.NET Core routes against unsafe file uploads.</summary>
     </member>
-    <member name="M:FileGuard.Extensions.RouteHandlerBuilderExtensions.AddFileGuard(Microsoft.AspNetCore.Builder.RouteHandlerBuilder,System.Boolean,System.Nullable{FileGuard.Abstractions.BatchValidationMode})">
-      <summary>Adds an endpoint filter that automatically validates request files against the default policy configured via <c>AddDefaultPolicy</c>.</summary>
-      <param name="builder">The Minimal API route handler builder.</param>
-      <param name="requireAtLeastOneFile">Indicates whether the request must contain at least one file (true by default).</param>
-      <param name="batchMode">Validation mode when multiple files are uploaded (uses the policy mode by default).</param>
+    <member name="M:FileGuard.Extensions.RouteHandlerBuilderExtensions.AddFileGuard(Microsoft.AspNetCore.Builder.RouteHandlerBuilder,System.Boolean,System.Nullable{FileGuard.Abstractions.BatchValidationMode},System.Nullable{System.Boolean})">
+      <summary>Automatically protects this route by checking uploaded files with your default rule.</summary>
+      <param name="builder">The route to protect.</param>
+      <param name="requireAtLeastOneFile">Whether at least one file must be uploaded (<see langword="true"/> by default).</param>
+      <param name="batchMode">Whether to stop on the first invalid file or check every file in the upload.</param>
+      <param name="useProblemDetails">Enables or disables standard ASP.NET Core error responses (ProblemDetails) on this route.</param>
     </member>
-    <member name="M:FileGuard.Extensions.RouteHandlerBuilderExtensions.AddFileGuard(Microsoft.AspNetCore.Builder.RouteHandlerBuilder,System.String,System.Boolean,System.Nullable{FileGuard.Abstractions.BatchValidationMode})">
-      <summary>Adds an endpoint filter that automatically validates request files against a named policy registered via <c>AddFileGuard</c>.</summary>
-      <param name="builder">The Minimal API route handler builder.</param>
-      <param name="policyName">The name of the validation policy to apply.</param>
-      <param name="requireAtLeastOneFile">Indicates whether the request must contain at least one file (true by default).</param>
-      <param name="batchMode">Validation mode when multiple files are uploaded (uses the policy mode by default).</param>
+    <member name="M:FileGuard.Extensions.RouteHandlerBuilderExtensions.AddFileGuard(Microsoft.AspNetCore.Builder.RouteHandlerBuilder,System.String,System.Boolean,System.Nullable{FileGuard.Abstractions.BatchValidationMode},System.Nullable{System.Boolean})">
+      <summary>Automatically protects this route by checking uploaded files with a named rule.</summary>
+      <param name="builder">The route to protect.</param>
+      <param name="policyName">The name of the security rule to apply.</param>
+      <param name="requireAtLeastOneFile">Whether at least one file must be uploaded (<see langword="true"/> by default).</param>
+      <param name="batchMode">Whether to stop on the first invalid file or check every file in the upload.</param>
+      <param name="useProblemDetails">Enables or disables standard ASP.NET Core error responses (ProblemDetails) on this route.</param>
     </member>
 
     <member name="T:FileGuard.Extensions.HttpContextExtensions">
@@ -1007,14 +1016,14 @@
       <summary>Asynchronously checks that the file is a real OpenDocument Presentation (.odp), automatically removes embedded macros and scripts, and returns the clean presentation.</summary>
     </member>
     <member name="M:FileGuard.Extensions.FormFileExtensions.ToRandomFileName(Microsoft.AspNetCore.Http.IFormFile,System.Boolean)">
-      <summary>Generates a safe random storage file name based on a <c>Guid</c> (<c>Guid.NewGuid()</c> by default, or <c>Guid.CreateVersion7()</c> when <paramref name="useGuidV7"/> is <see langword="true"/>) followed only by the sanitized final ASCII alphanumeric extension (no path or double extension).</summary>
-      <param name="file">The uploaded file from which to derive a safe storage name.</param>
-      <param name="useGuidV7">Uses time-ordered <c>Guid.CreateVersion7()</c> instead of <c>Guid.NewGuid()</c> (<see langword="false"/> by default).</param>
-      <returns>A safe random file name (e.g., <c>0193a2f14b2c7e8d9a1b2c3d4e5f6a7b.png</c>).</returns>
+      <summary>Generates a safe random file name ready to save (disk, S3, Azure Blob), keeping only a clean extension with no folder path or double extension.</summary>
+      <param name="file">The uploaded file to create a safe name for.</param>
+      <param name="useGuidV7"><see langword="true"/> for a date-sortable ID (GUID v7), or <see langword="false"/> for a standard random ID (default).</param>
+      <returns>A safe random file name ready to save (e.g., <c>a1b2c3d4...png</c>).</returns>
     </member>
 
     <member name="T:FileGuard.Extensions.ByteArrayExtensions">
-      <summary>Extension methods for validating files already in memory (<see cref="T:System.Byte[]"/> or <see cref="T:System.ReadOnlyMemory`1"/>), such as Base64 JSON payloads, gRPC, or message queues.</summary>
+      <summary>Methods to check a file already loaded in memory (for example received as Base64 or from another service).</summary>
     </member>
     <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicy(System.Byte[],System.String)">
       <summary>Validates (and sanitizes if enabled) a byte array against the default policy configured via <c>AddDefaultPolicy</c>.</summary>
@@ -1024,6 +1033,12 @@
     </member>
     <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicy(System.Byte[],System.String,FileGuard.Policies.FileValidationPolicy)">
       <summary>Validates (and sanitizes if enabled) a byte array against an autonomous <see cref="T:FileGuard.Policies.FileValidationPolicy"/> instance.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicyAsync(System.Byte[],System.String,System.Threading.CancellationToken)">
+      <summary>Asynchronously validates (and sanitizes if enabled) a byte array against the default policy configured via <c>AddDefaultPolicy</c>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicyAsync(System.Byte[],System.String,System.String,System.Threading.CancellationToken)">
+      <summary>Asynchronously validates (and sanitizes if enabled) a byte array against a named policy registered via <c>AddFileGuard</c>.</summary>
     </member>
     <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicyAsync(System.Byte[],System.String,FileGuard.Policies.FileValidationPolicy,System.Threading.CancellationToken)">
       <summary>Asynchronously validates (and sanitizes if enabled) a byte array against an autonomous <see cref="T:FileGuard.Policies.FileValidationPolicy"/> instance.</summary>
@@ -1036,6 +1051,12 @@
     </member>
     <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicy(System.ReadOnlyMemory{System.Byte},System.String,FileGuard.Policies.FileValidationPolicy)">
       <summary>Validates (and sanitizes if enabled) a <see cref="T:System.ReadOnlyMemory`1"/> buffer against an autonomous <see cref="T:FileGuard.Policies.FileValidationPolicy"/> instance.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicyAsync(System.ReadOnlyMemory{System.Byte},System.String,System.Threading.CancellationToken)">
+      <summary>Asynchronously validates (and sanitizes if enabled) a <see cref="T:System.ReadOnlyMemory`1"/> buffer against the default policy configured via <c>AddDefaultPolicy</c>.</summary>
+    </member>
+    <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicyAsync(System.ReadOnlyMemory{System.Byte},System.String,System.String,System.Threading.CancellationToken)">
+      <summary>Asynchronously validates (and sanitizes if enabled) a <see cref="T:System.ReadOnlyMemory`1"/> buffer against a named policy registered via <c>AddFileGuard</c>.</summary>
     </member>
     <member name="M:FileGuard.Extensions.ByteArrayExtensions.ValidateWithPolicyAsync(System.ReadOnlyMemory{System.Byte},System.String,FileGuard.Policies.FileValidationPolicy,System.Threading.CancellationToken)">
       <summary>Asynchronously validates (and sanitizes if enabled) a <see cref="T:System.ReadOnlyMemory`1"/> buffer against an autonomous <see cref="T:FileGuard.Policies.FileValidationPolicy"/> instance.</summary>

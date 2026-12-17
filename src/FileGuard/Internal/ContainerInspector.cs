@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Frozen;
 using System.Formats.Tar;
 using System.IO.Compression;
 using FileGuard.Abstractions;
@@ -15,6 +16,17 @@ internal static class ContainerInspector
     private const int MaxRelsEntryBytes = 1_048_576; // 1 Mio max par fichier .rels inspecté
 
     private const int MaxMimeTypeBytes = 128;
+
+    // Extensions exécutables/scripts et archives imbriquées bloquées dans les archives génériques ZIP/TAR
+    private static readonly FrozenSet<string> DangerousArchiveEntryExtensions = new[]
+    {
+        // Exécutables & scripts
+        ".exe", ".dll", ".bat", ".cmd", ".com", ".scr", ".pif", ".msi", ".msp",
+        ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".ps1", ".psm1",
+        ".sh", ".bash", ".hta", ".jar", ".lnk", ".reg", ".cpl",
+        // Archives imbriquées (vecteur de bombe récursive / contournement de scanner)
+        ".zip", ".gz", ".gzip", ".tar", ".tgz", ".7z", ".rar", ".bz2", ".xz"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     public static FileValidationStatus ValidateArchiveContainer(
         Stream stream,
@@ -84,6 +96,10 @@ internal static class ContainerInspector
                 // Protection Path Traversal (Zip Slip) : "..", chemins absolus ou lecteurs Windows
                 if (IsPathTraversalEntry(entry.FullName))
                     return FileValidationStatus.InvalidContentStructure;
+
+                // Protection des archives génériques ZIP : bloquer exécutables, scripts et archives imbriquées
+                if (kind == InspectionKind.ArchiveZip && IsDangerousGenericArchiveEntry(entry.FullName))
+                    return FileValidationStatus.DangerousContentDetected;
 
                 // 2. Accumulation et contrôle de la taille décompressée totale -> ZIP Bomb
                 totalUncompressedSize = checked(totalUncompressedSize + entry.Length);
@@ -465,6 +481,9 @@ internal static class ContainerInspector
                 if (IsPathTraversalEntry(entry.Name))
                     return FileValidationStatus.InvalidContentStructure;
 
+                if (IsDangerousGenericArchiveEntry(entry.Name))
+                    return FileValidationStatus.DangerousContentDetected;
+
                 if (entry.EntryType is TarEntryType.SymbolicLink or TarEntryType.HardLink)
                 {
                     if (!string.IsNullOrEmpty(entry.LinkName) && IsPathTraversalEntry(entry.LinkName))
@@ -489,5 +508,14 @@ internal static class ContainerInspector
         {
             return FileValidationStatus.InvalidContentStructure;
         }
+    }
+
+    private static bool IsDangerousGenericArchiveEntry(string entryName)
+    {
+        if (string.IsNullOrEmpty(entryName) || entryName.EndsWith('/') || entryName.EndsWith('\\'))
+            return false;
+
+        string ext = Path.GetExtension(entryName);
+        return !string.IsNullOrEmpty(ext) && DangerousArchiveEntryExtensions.Contains(ext);
     }
 }

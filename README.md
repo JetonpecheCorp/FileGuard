@@ -182,7 +182,7 @@ if (!fullBatch.IsValid)
 | **Anti-Pixel Flood** | `.WithMaxImageDimensions(w, h)` | Bloque les images déclarant une résolution géante (PNG, JPEG, GIF, BMP, WebP, TIFF, AVIF, HEIC) avant qu'elles ne saturent la RAM. |
 | **Anti-ZIP / GZIP / TAR Bomb** | `.WithArchiveLimits(entries, size)` | Limite les entrées, la taille décompressée (défaut : 5 000 entrées, 100 Mio, ratio 100:1), bloque le *Zip Slip* / *Tar Slip*, les symlinks dangereux et les archives/PDF chiffrés. |
 | **Limites par lot** *(opt-in)* | `.WithBatchLimits(maxFiles, maxTotalSize)` | Bloque les requêtes multi-upload dépassant un nombre de fichiers ou une taille totale cumulée. |
-| **Politiques prêtes à l'emploi** | `FileGuardPresets.WebImages()`<br>`StrictAvatars()`, `OfficeDocuments()`, `MediaUploads()` | Démarre en 1 ligne avec des réglages de sécurité déjà équilibrés. |
+| **Politiques prêtes à l'emploi** | `FileGuardPresets.WebImages()`<br>`StrictAvatars()`, `OfficeDocuments()`, `Imports()`, `MediaUploads()` | Démarre en 1 ligne avec des réglages de sécurité déjà équilibrés. |
 | **Nom de fichier** *(opt-in)* | `.WithFileNameValidation(maxLen)`<br>`file.HasValidFileName()` | Bloque `..`, `/`, `\`, caractères interdits et doubles extensions exécutables (`malware.exe.png`). Désactivé par défaut. |
 | **Nom aléatoire sûr** *(opt-in)* | `.WithRandomFileName(useGuidV7)`<br>`file.ToRandomFileName(useGuidV7)`<br>`result.RandomFileName` / `httpContext.GetRandomFileName()` | Génère un nom de stockage sûr (`Guid.NewGuid()` par défaut, ou `Guid.CreateVersion7()`) en ne gardant que la dernière extension nettoyée. |
 | **Nettoyage auto** *(opt-in)* | `.WithSanitization()`<br>`file.SanitizeAndValidateAsync(...)`<br>`httpContext.GetSanitizedFile()` | Nettoie SVG (scripts/XXE), XML (XXE), CSV (formules), JPEG/PNG/WebP (EXIF/GPS/XMP) et Office/OpenDocument (macros/`.rels`). Les PDF piégés restent rejetés. |
@@ -250,11 +250,11 @@ options.AddPolicy("BackupSqlite", policy => policy
 
 | Catégorie | Enum `[Flags]` | Formats supportés | Contrôles de sécurité appliqués |
 | :--- | :--- | :--- | :--- |
-| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic`, `Avif`, `Tiff` | Magic bytes, masque RIFF/WEBP, marqueur `FF D9` JPEG (navigable et non-navigable), dimensions max (`WithMaxImageDimensions`), anti-XSS & anti-XXE sur SVG. |
+| **Images** | `ImageFormat` | `Jpg`, `Png`, `Webp`, `Gif`, `Bmp`, `Svg`, `Ico`, `Heic`, `Avif`, `Tiff` | Magic bytes, masque RIFF/WEBP, marqueurs `FF D9` (JPEG) et anti-polyglotte `IEND` (PNG), dimensions max (`WithMaxImageDimensions`), anti-XSS & anti-XXE sur SVG. |
 | **Documents** | `DocumentFormat` | `Pdf`, `Docx`, `Xlsx`, `Pptx`, `Csv`, `Txt`, `Json`, `Xml`, `Rtf`, `Odt`, `Ods`, `Odp` | OpenXML & OpenDocument, anti-ZIP bomb, anti-Zip Slip, anti-macros/liens externes, `%%EOF` & anti-JS PDF (multi-flux plafonné), anti-XXE XML, anti-formules CSV, syntaxe JSON. |
 | **Audio** | `AudioFormat` | `Mp3`, `Wav`, `Ogg`, `Flac`, `M4a`, `Aac`, `Opus` | ID3v2 / MPEG, ADTS (`AAC`), `OggS` + `OpusHead` (`Opus`), RIFF/WAVE, atomes `ftypM4A `. |
 | **Vidéos** | `VideoFormat` | `Mp4`, `Mov`, `Webm`, `Avi`, `Mkv` | Atomes ISO Base Media (`ftyp`), EBML, masque RIFF/AVI. |
-| **Archives** | `ArchiveFormat` | `Zip`, `Gzip`, `Tar` | Magic bytes (`PK`, `1F 8B`, `ustar`), anti-ZIP/GZIP bomb, anti-Zip/Tar Slip, blocage symlinks dangereux et ZIP chiffrés. |
+| **Archives** | `ArchiveFormat` | `Zip`, `Gzip`, `Tar` | Magic bytes (`PK`, `1F 8B`, `ustar`), anti-ZIP/GZIP bomb, anti-Zip/Tar Slip, blocage symlinks, exécutables, archives imbriquées et ZIP chiffrés. |
 | **Personnalisés** | `AllowCustomFormat` | Toute extension binaire | Signature binaire personnalisée, offset et masque bit-à-bit. |
 
 ### Méthodes principales (`sync` et `*Async`)
@@ -262,7 +262,7 @@ options.AddPolicy("BackupSqlite", policy => policy
 | Cible | Méthodes principales | Description |
 | :--- | :--- | :--- |
 | **`IServiceCollection`** | `AddFileGuard(options => ...)`<br>`AddFileGuard(configurationSection, options => ...)` | Enregistre les politiques (code ou `appsettings.json`, 100 % Native AOT) et configure JSON. |
-| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile, batchMode)`<br>`AddFileGuard(policyName, requireAtLeastOneFile, batchMode)` | Protège automatiquement un endpoint Minimal API (isolation DI native, nettoyage, SHA-256 et noms aléatoires via `HttpContext`). |
+| **`RouteHandlerBuilder`** | `AddFileGuard(requireAtLeastOneFile, batchMode, useProblemDetails)`<br>`AddFileGuard(policyName, requireAtLeastOneFile, batchMode, useProblemDetails)` | Protège automatiquement un endpoint Minimal API (isolation DI, format RFC 7807 `ProblemDetails` via `options.UseProblemDetails()`, nettoyage, SHA-256 et noms aléatoires). |
 | **`HttpContext`** | `GetSanitizedFile` / `GetSanitizedFiles`<br>`GetFileSha256` / `GetFileSha256Hashes`<br>`GetRandomFileName` / `GetRandomFileNames` | Récupère les flux nettoyés, empreintes SHA-256 et noms aléatoires produits par `.AddFileGuard()`. |
 | **`IFormFile` (Politiques)** | `ValidateWithPolicy` / `ValidateWithPolicyAsync`<br>`HasValidFileName(maxLength)`<br>`ToRandomFileName(useGuidV7)` | Retourne `FileValidationStatus`, vérifie le nom de fichier ou génère un nom aléatoire sûr prêt pour le stockage. |
 | **`IFormFile` (Catégories)** | `IsImage`, `IsVideo`, `IsDocument`, `IsAudio`, `IsArchive` *(+ `*Async`)* | Retourne `bool` pour un ou plusieurs formats `[Flags]` et une taille max optionnelle. |
@@ -270,7 +270,7 @@ options.AddPolicy("BackupSqlite", policy => policy
 | **`IFormFile` (Nettoyage)** | `SanitizeAndValidate` / `SanitizeAndValidateAsync`<br>`SanitizeAndValidateImageAsync`, `...DocumentAsync`, `...JpgAsync`, `...PngAsync`, `...SvgAsync`, `...CsvAsync`, `...XmlAsync`, `...DocxAsync`, `...XlsxAsync`, `...PptxAsync`<br>`Is*(out Stream?)` *(sync)* | Valide et nettoie automatiquement le fichier (scripts, macros, formules, EXIF/GPS) puis renvoie un flux propre. |
 | **`IEnumerable<IFormFile>`** | `ValidateAllWithPolicy` / `ValidateAllWithPolicyAsync` | Valide un lot (*fail-fast* par défaut, ou tous les fichiers avec `BatchValidationMode.ValidateAll` pour obtenir `Failures`). |
 | **`Stream` / `byte[]`** | `stream.ValidateWithPolicy(fileName)`<br>`bytes.ValidateWithPolicy(fileName)` / `ReadOnlyMemory<byte>`<br>`IsPngAsync`, `IsPdfAsync`, `SanitizeAndValidate*Async` | Valide (et nettoie) un flux navigable/non-navigable ou un tampon mémoire (Base64, gRPC, RabbitMQ). |
-| **`FileValidationPolicy`** | `FileValidationPolicy.Create()`<br>`FileGuardPresets.WebImages()` / `StrictAvatars()` / `OfficeDocuments()` / `MediaUploads()` | Builder fluide (`Allow*`, `MaxSize`, `WithMaxImageDimensions`, `WithArchiveLimits`, `WithBatchLimits`, `WithFileNameValidation`, `WithRandomFileName`, `WithSanitization`, `WithSha256Hash`, `WithBatchValidationMode`, `WithCustomValidator`, `Build`) et presets prêts à l'emploi. |
+| **`FileValidationPolicy`** | `FileValidationPolicy.Create()`<br>`FileGuardPresets.WebImages()` / `StrictAvatars()` / `OfficeDocuments()` / `Spreadsheets()` / `MediaUploads()` | Builder fluide (`Allow*`, `MaxSize`, `WithMaxImageDimensions`, `WithArchiveLimits`, `WithBatchLimits`, `WithFileNameValidation`, `WithRandomFileName`, `WithSanitization`, `WithSha256Hash`, `WithBatchValidationMode`, `WithCustomValidator`, `Build`) et presets prêts à l'emploi. |
 | **`FileSize`** | `FromBytes`, `FromKilobytes`, `FromMegabytes`, `FromGigabytes` (SI)<br>`FromKibibytes`, `FromMebibytes`, `FromGibibytes` (IEC) | Taille de fichier immuable (conversion implicite depuis `long`). |
 
 ### Codes de statut (`FileValidationStatus`)

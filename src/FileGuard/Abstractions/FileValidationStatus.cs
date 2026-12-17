@@ -33,8 +33,8 @@ public enum FileValidationStatus
     InvalidFileName = 12,
     /// <summary>La largeur ou la hauteur de l'image en pixels dépasse la limite autorisée.</summary>
     ImageDimensionsTooLarge = 13,
-    /// <summary>Le fichier est chiffré ou protégé par mot de passe (ZIP ou PDF), empêchant son inspection de sécurité.</summary>
+    /// <summary>Le fichier est protégé par un mot de passe ou chiffré et ne peut pas être vérifié.</summary>
     EncryptedFileNotAllowed = 14,
-    /// <summary>Le lot d'upload dépasse le nombre maximal de fichiers ou la taille totale cumulée autorisée.</summary>
+    /// <summary>L'envoi contient trop de fichiers ou dépasse la taille totale autorisée.</summary>
     BatchLimitExceeded = 15
 }

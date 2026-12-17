@@ -124,16 +124,25 @@ public sealed class FileGuardExtendedTests : IDisposable
         var zipPolicy = FileValidationPolicy.Create().AllowArchives(ArchiveFormat.Zip).Build();
         Assert.Equal(FileValidationStatus.InvalidContentStructure, zipSlip.ValidateWithPolicy(zipPolicy));
 
-        // GZIP
-        byte[] gzBytes = [0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03];
-        var gz = TestFileFactory.CreateFromBytes("data.gz", gzBytes);
+        // GZIP valide
+        using var gzMs = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(gzMs, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+            gzip.Write("hello gzip"u8);
+        var gz = TestFileFactory.CreateFromBytes("data.gz", gzMs.ToArray());
         Assert.True(gz.IsGzip());
         Assert.True(await gz.IsGzipAsync());
 
-        // TAR (magic "ustar" à l'offset 257)
-        byte[] tarBytes = new byte[512];
-        "ustar"u8.CopyTo(tarBytes.AsSpan(257));
-        var tar = TestFileFactory.CreateFromBytes("backup.tar", tarBytes);
+        // TAR valide (format Ustar)
+        using var tarMs = new MemoryStream();
+        using (var tarWriter = new System.Formats.Tar.TarWriter(tarMs, System.Formats.Tar.TarEntryFormat.Ustar, leaveOpen: true))
+        {
+            var entry = new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "readme.txt")
+            {
+                DataStream = new MemoryStream("hello tar"u8.ToArray())
+            };
+            tarWriter.WriteEntry(entry);
+        }
+        var tar = TestFileFactory.CreateFromBytes("backup.tar", tarMs.ToArray());
         Assert.True(tar.IsTar());
         Assert.True(await tar.IsTarAsync());
     }

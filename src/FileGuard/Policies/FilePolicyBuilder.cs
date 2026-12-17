@@ -195,11 +195,10 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
-    /// Active la génération automatique d'un nom de fichier aléatoire sûr prêt pour le stockage
-    /// (<c>Guid.NewGuid()</c> par défaut, ou <c>Guid.CreateVersion7()</c> si <paramref name="useGuidV7"/> vaut <see langword="true"/>),
-    /// disponible via <see cref="StreamValidationResult.RandomFileName"/> et <c>HttpContext.GetRandomFileName()</c>.
+    /// Active la génération automatique d'un nom de fichier aléatoire sûr prêt à être enregistré,
+    /// accessible via <see cref="StreamValidationResult.RandomFileName"/> et <c>HttpContext.GetRandomFileName()</c>.
     /// </summary>
-    /// <param name="useGuidV7">Utilise <c>Guid.CreateVersion7()</c> (ordonné chronologiquement) au lieu de <c>Guid.NewGuid()</c> (<see langword="false"/> par défaut).</param>
+    /// <param name="useGuidV7"><see langword="true"/> pour générer un identifiant triable par date (GUID v7), ou <see langword="false"/> pour un identifiant classique (par défaut).</param>
     public FilePolicyBuilder WithRandomFileName(bool useGuidV7 = false)
     {
         _generateRandomFileName = true;
@@ -219,11 +218,10 @@ public sealed class FilePolicyBuilder
     }
 
     /// <summary>
-    /// Définit les limites globales lors d'un envoi de plusieurs fichiers en même temps
-    /// (nombre maximal de fichiers et/ou taille totale cumulée maximale du lot).
+    /// Limite le nombre de fichiers et/ou la taille totale autorisée lorsqu'un utilisateur envoie plusieurs fichiers à la fois.
     /// </summary>
-    /// <param name="maxFiles">Nombre maximal de fichiers autorisés dans un même lot (optionnel).</param>
-    /// <param name="maxTotalSize">Taille totale cumulée maximale autorisée pour le lot (optionnel).</param>
+    /// <param name="maxFiles">Nombre maximal de fichiers autorisés dans un même envoi (optionnel).</param>
+    /// <param name="maxTotalSize">Taille totale maximale pour l'ensemble des fichiers envoyés (optionnel).</param>
     public FilePolicyBuilder WithBatchLimits(int? maxFiles = null, FileSize? maxTotalSize = null)
     {
         if (maxFiles.HasValue)

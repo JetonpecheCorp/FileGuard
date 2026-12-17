@@ -12,6 +12,18 @@ public sealed class FileGuardOptions
 
     internal Dictionary<string, FileValidationPolicy> Policies { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal FileValidationPolicy? DefaultPolicy { get; private set; }
+    internal bool ProblemDetailsEnabled { get; private set; }
+
+    /// <summary>
+    /// Active les réponses d'erreur au format standard ASP.NET Core (ProblemDetails)
+    /// pour toutes les routes protégées par <c>.AddFileGuard()</c>.
+    /// </summary>
+    /// <param name="enabled"><see langword="true"/> pour activer les réponses d'erreur standard.</param>
+    public FileGuardOptions UseProblemDetails(bool enabled = true)
+    {
+        ProblemDetailsEnabled = enabled;
+        return this;
+    }
 
     /// <summary>
     /// Définit la politique de validation par défaut utilisée lorsque ValidateWithPolicy() est appelé sans nom.
@@ -66,13 +78,15 @@ public sealed class FileGuardOptions
     }
 
     /// <summary>
-    /// Charge la politique par défaut et les politiques nommées depuis une section de configuration
-    /// (ex. <c>appsettings.json</c> -> <c>FileGuard</c>), sans aucune réflexion et 100 % compatible Native AOT.
+    /// Charge vos règles de validation depuis votre fichier de configuration (ex. <c>appsettings.json</c>).
     /// </summary>
-    /// <param name="section">Section de configuration contenant <c>DefaultPolicy</c> et/ou <c>Policies</c>.</param>
+    /// <param name="section">Section de configuration contenant vos règles de fichiers.</param>
     public FileGuardOptions AddPoliciesFromConfiguration(IConfigurationSection section)
     {
         ArgumentNullException.ThrowIfNull(section);
+
+        if (TryGetBool(section, "UseProblemDetails", out bool useProblemDetails))
+            ProblemDetailsEnabled = useProblemDetails;
 
         var defaultSection = section.GetSection("DefaultPolicy");
         if (defaultSection.Exists())
@@ -161,7 +175,7 @@ public sealed class FileGuardOptions
             builder.WithRandomFileName(useGuidV7);
         }
 
-        var batchModeRaw = section["BatchMode"];
+        string? batchModeRaw = section["BatchMode"];
         if (string.Equals(batchModeRaw, "ValidateAll", StringComparison.OrdinalIgnoreCase))
             builder.WithBatchValidationMode(BatchValidationMode.ValidateAll);
 
@@ -181,7 +195,7 @@ public sealed class FileGuardOptions
     private static ImageFormat ParseImageFormats(IConfigurationSection section)
     {
         var result = ImageFormat.None;
-        foreach (var token in EnumerateTokens(section))
+        foreach (string token in EnumerateTokens(section))
         {
             result |= ParseImageToken(token);
         }
@@ -191,7 +205,7 @@ public sealed class FileGuardOptions
     private static VideoFormat ParseVideoFormats(IConfigurationSection section)
     {
         var result = VideoFormat.None;
-        foreach (var token in EnumerateTokens(section))
+        foreach (string token in EnumerateTokens(section))
         {
             result |= ParseVideoToken(token);
         }
@@ -201,7 +215,7 @@ public sealed class FileGuardOptions
     private static DocumentFormat ParseDocumentFormats(IConfigurationSection section)
     {
         var result = DocumentFormat.None;
-        foreach (var token in EnumerateTokens(section))
+        foreach (string token in EnumerateTokens(section))
         {
             result |= ParseDocumentToken(token);
         }
@@ -211,7 +225,7 @@ public sealed class FileGuardOptions
     private static AudioFormat ParseAudioFormats(IConfigurationSection section)
     {
         var result = AudioFormat.None;
-        foreach (var token in EnumerateTokens(section))
+        foreach (string token in EnumerateTokens(section))
         {
             result |= ParseAudioToken(token);
         }
@@ -221,7 +235,7 @@ public sealed class FileGuardOptions
     private static ArchiveFormat ParseArchiveFormats(IConfigurationSection section)
     {
         var result = ArchiveFormat.None;
-        foreach (var token in EnumerateTokens(section))
+        foreach (string token in EnumerateTokens(section))
         {
             result |= ParseArchiveToken(token);
         }
@@ -235,7 +249,7 @@ public sealed class FileGuardOptions
 
         if (!string.IsNullOrWhiteSpace(section.Value))
         {
-            foreach (var part in section.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (string part in section.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 yield return part;
         }
 
@@ -315,19 +329,19 @@ public sealed class FileGuardOptions
 
     private static bool TryGetLong(IConfigurationSection section, string key, out long value)
     {
-        var raw = section[key];
+        string? raw = section[key];
         return long.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value);
     }
 
     private static bool TryGetInt(IConfigurationSection section, string key, out int value)
     {
-        var raw = section[key];
+        string? raw = section[key];
         return int.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out value);
     }
 
     private static bool TryGetBool(IConfigurationSection section, string key, out bool value)
     {
-        var raw = section[key];
+        string? raw = section[key];
         return bool.TryParse(raw, out value);
     }
 }

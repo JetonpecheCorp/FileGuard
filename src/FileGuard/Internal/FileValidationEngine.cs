@@ -948,6 +948,16 @@ internal static class FileValidationEngine
             return SecurityScanner.ValidateJpegTrailer(tailBuffer[..tailRead]);
         }
 
+        // Cas 4 bis : Vérification anti-polyglotte PNG (données cachées après IEND)
+        if (definition.Kind == InspectionKind.Png && stream.CanSeek && fileLength >= 20)
+        {
+            int tailSize = (int)Math.Min(256, fileLength);
+            stream.Position = fileLength - tailSize;
+            Span<byte> tailBuffer = stackalloc byte[tailSize];
+            int tailRead = ReadExactAtMost(stream, tailBuffer);
+            return SecurityScanner.ValidatePngTrailer(tailBuffer[..tailRead]);
+        }
+
         // Cas 5 : Vérification structurelle (%%EOF) et anti-JS pour les PDF
         if (definition.Kind == InspectionKind.Pdf)
         {
@@ -1109,6 +1119,23 @@ internal static class FileValidationEngine
             {
                 int tailRead = await ReadExactAtMostAsync(stream, tailRented.AsMemory(0, tailSize), cancellationToken);
                 return SecurityScanner.ValidateJpegTrailer(tailRented.AsSpan(0, tailRead));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(tailRented);
+            }
+        }
+
+        // Cas 4 bis : Vérification asynchrone anti-polyglotte PNG (données cachées après IEND)
+        if (definition.Kind == InspectionKind.Png && stream.CanSeek && fileLength >= 20)
+        {
+            int tailSize = (int)Math.Min(256, fileLength);
+            stream.Position = fileLength - tailSize;
+            byte[] tailRented = ArrayPool<byte>.Shared.Rent(tailSize);
+            try
+            {
+                int tailRead = await ReadExactAtMostAsync(stream, tailRented.AsMemory(0, tailSize), cancellationToken);
+                return SecurityScanner.ValidatePngTrailer(tailRented.AsSpan(0, tailRead));
             }
             finally
             {

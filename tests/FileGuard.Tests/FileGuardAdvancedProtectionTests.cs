@@ -7,7 +7,10 @@ using FileGuard.Extensions;
 using FileGuard.Internal;
 using FileGuard.Policies;
 using FileGuard.Tests.Helpers;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace FileGuard.Tests;
@@ -254,5 +257,84 @@ public sealed class FileGuardAdvancedProtectionTests : IDisposable
         Assert.True(png.IsPng());
         Assert.NotEmpty(durations);
         Assert.All(durations, d => Assert.True(d >= 0));
+    }
+
+    // =========================================================================
+    // 6. ANTI-POLYGLOTTE PNG, ANTI-EXÉCUTABLES/IMBRIQUÉS ZIP/TAR, PROBLEM DETAILS
+    // =========================================================================
+
+    [Fact]
+    public void ValidateWithPolicy_PngWithTrailingPolyglotAfterIend_ReturnsInvalidContentStructure()
+    {
+        var policy = FileValidationPolicy.Create().AllowImages(ImageFormat.Png).Build();
+
+        byte[] pngHeader = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        byte[] iend = [0x00, 0x00, 0x00, 0x00, (byte)'I', (byte)'E', (byte)'N', (byte)'D', 0xAE, 0x42, 0x60, 0x82];
+        byte[] cleanPng = [.. pngHeader, .. iend];
+        byte[] polyglotPng = [.. pngHeader, .. iend, .. "<?php system($_GET['c']); ?>"u8];
+
+        Assert.Equal(FileValidationStatus.Valid, TestFileFactory.CreateFromBytes("clean.png", cleanPng).ValidateWithPolicy(policy));
+        Assert.Equal(FileValidationStatus.InvalidContentStructure, TestFileFactory.CreateFromBytes("poly.png", polyglotPng).ValidateWithPolicy(policy));
+    }
+
+    [Fact]
+    public void ValidateWithPolicy_ZipOrTarWithExecutableOrNestedArchive_ReturnsDangerousContentDetected()
+    {
+        var policy = FileValidationPolicy.Create()
+            .AllowArchives(ArchiveFormat.Zip | ArchiveFormat.Tar)
+            .Build();
+
+        var zipWithExe = TestFileFactory.CreateZipArchive("dropper.zip", ("payload.exe", "MZ"u8.ToArray()));
+        var zipWithNestedZip = TestFileFactory.CreateZipArchive("nested.zip", ("inner.zip", "PK\x03\x04"u8.ToArray()));
+
+        Assert.Equal(FileValidationStatus.DangerousContentDetected, zipWithExe.ValidateWithPolicy(policy));
+        Assert.Equal(FileValidationStatus.DangerousContentDetected, zipWithNestedZip.ValidateWithPolicy(policy));
+
+        using var tarMs = new MemoryStream();
+        using (var writer = new TarWriter(tarMs, TarEntryFormat.Ustar, leaveOpen: true))
+        {
+            var entry = new UstarTarEntry(TarEntryType.RegularFile, "install.sh")
+            {
+                DataStream = new MemoryStream("#!/bin/sh\nrm -rf /"u8.ToArray())
+            };
+            writer.WriteEntry(entry);
+        }
+        var tarWithSh = TestFileFactory.CreateFromBytes("script.tar", tarMs.ToArray());
+        Assert.Equal(FileValidationStatus.DangerousContentDetected, tarWithSh.ValidateWithPolicy(policy));
+    }
+
+    [Fact]
+    public async Task MinimalApiEndpointFilter_WithUseProblemDetails_ReturnsRfc7807ProblemJson()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddFileGuard(options => options
+            .UseProblemDetails()
+            .AddPolicy("PngOnly", p => p.AllowImages(ImageFormat.Png)));
+
+        await using var app = builder.Build();
+        app.MapPost("/upload-pd", () => Results.Ok()).AddFileGuard("PngOnly");
+
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(ds => ds.Endpoints)
+            .OfType<RouteEndpoint>()
+            .Single();
+
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = app.Services,
+            Response = { Body = new MemoryStream() }
+        };
+        var fakePng = TestFileFactory.CreateFromBytes("bad.png", [0x4D, 0x5A, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00]);
+        httpContext.Request.Form = new FormCollection([], new FormFileCollection { fakePng });
+
+        await endpoint.RequestDelegate!(httpContext);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", httpContext.Response.ContentType, StringComparison.OrdinalIgnoreCase);
+
+        httpContext.Response.Body.Position = 0;
+        string body = await new StreamReader(httpContext.Response.Body).ReadToEndAsync();
+        Assert.Contains("\"errorCode\":\"InvalidSignature\"", body);
+        Assert.Contains("\"title\":\"File validation failed\"", body);
     }
 }
